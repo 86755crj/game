@@ -2762,7 +2762,6 @@ function drawArmyGunner(a) {
   ctx.save();
   ctx.translate(a.x, a.y);
   ctx.scale(a.facing, 1);
-  if (a.hitFlash > 0) ctx.filter = 'brightness(1.9)';
   const sw = Math.sin(a.walkPhase) * 2.6;
   // 腿（2 帧走路摆腿）
   ctx.fillStyle = '#33331f';
@@ -2787,7 +2786,12 @@ function drawArmyGunner(a) {
     ctx.fillRect(13, -25, 5, 3);
     ctx.shadowBlur = 0;
   }
-  ctx.filter = 'none';
+  // 命中高亮：叠一层半透明白（廉价路径）替代昂贵的 ctx.filter='brightness'。
+  // 枪兵最多 120 名，近战/践踏时同帧大量点亮，逐兵 filter 会开销爆炸（性能红线）。
+  if (a.hitFlash > 0) {
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.fillRect(-6, -35, 12, 35);
+  }
   ctx.restore();
 }
 
@@ -4449,6 +4453,9 @@ function onBossKilled() {
   shake = 15;
   sfxBossRoar();
   boss = null;
+  // Boss 死亡瞬间清空其在飞岩浆弹幕，避免残弹在 Boss 死后继续爆炸伤害玩家/大军
+  // （末波尤甚：残弹炸死玩家会把刚到手的胜利过场翻转为失败）。语义与 reset()/§5.1 一致。
+  enemyShots = [];
   bossBar.style.display = 'none';
   waveState = 'transition';
   transitionTimer = 120;
