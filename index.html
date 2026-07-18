@@ -2993,7 +2993,17 @@ function updateGuard() {
   if (g.blockSfxCD > 0) g.blockSfxCD--;
 
   // 目标站位：玩家与最近敌人连线上、距玩家 38px 的一侧；无敌人时站 player.x+facing*38
-  const target = findNearestTarget(player.x, player.y);
+  // 站位优先级：最近的机枪兵僵尸 > 最近敌人。
+  // 盾卫的存在意义就是防子弹——近战僵尸几乎总更近，按"最近敌人"站位
+  // 会让盾卫背对机枪兵，核心克制关系落空（评审实测证实）
+  let target = null, mgBest = Infinity;
+  for (const z of enemies) {
+    if (z.kind === 'mgunner') {
+      const d = Math.abs(z.x - player.x);
+      if (d < mgBest) { mgBest = d; target = z; }
+    }
+  }
+  if (!target) target = findNearestTarget(player.x, player.y);
   let tx;
   if (target) {
     const dx = target.x - player.x, dy = target.y - player.y;
@@ -4483,7 +4493,7 @@ function updateMgunner(z, dir) {
   const offRay = Math.abs(player.y - z.y) > 120;
 
   if (z.firing) {
-    if (hdist > 380) { z.firing = false; z.mgBurst = 0; z.mgReload = 0; return; }  // 玩家拉开 → 收枪前进
+    if (hdist > 380 || offRay) { z.firing = false; z.mgBurst = 0; z.mgReload = 0; return; }  // 拉开距离/垂直脱离射线 → 收枪前进
     if (z.mgReload > 0) { z.mgReload--; return; }
     if (z.mgBurst > 0) {
       z.mgShotTimer--;
@@ -4893,7 +4903,7 @@ function updateEnemyShots() {
     }
     if (hx !== null) { enemyExplodeAt(hx, hy, 70); s.dead = true; }
   }
-  enemyShots = enemyShots.filter(s => !s.dead && s.life > 0 && s.x > -60 && s.x < W + 60 && s.y < H + 60);
+  enemyShots = enemyShots.filter(s => !s.dead && s.life > 0 && s.x > -60 && s.x < W + 60 && s.y < H + 60 && s.y > -60);
 }
 
 // 🔫 机枪弹结算：命中判定顺序「先挡后伤」——盾卫→玩家→飞船→大军/盟军→出界（§2.3）
@@ -4911,7 +4921,7 @@ function updateMgShot(s) {
         x: s.x, y: s.y,
         vx: (Math.random() - 0.5) * 4 - s.vx * 0.15, vy: (Math.random() - 0.5) * 4 - 1,
         life: 12, color: ['#ffd54a', '#fff', '#ff8c00'][i % 3],
-        size: 2 + Math.random() * 1.5, glow: true, shrink: true
+        size: 2 + Math.random() * 1.5, shrink: true   // 格挡是高频事件，不开 glow(shadowBlur)
       });
     }
     if (guard.blockSfxCD <= 0) { sfxGuardBlock(); guard.blockSfxCD = 6; }   // 节流：每 6 帧最多 1 次
@@ -5384,11 +5394,11 @@ function stepSim() {
   if (dt < 0) dt = 0;
   if (dt > 250) dt = 250;   // 防螺旋：单次最多补 ~15 步（切后台回来时）
   simAccum += dt;
-  let guard = 0;
-  while (simAccum >= SIM_STEP && guard < 600) {
+  let steps = 0;   // 勿命名为 guard：会遮蔽模块级盾卫全局变量
+  while (simAccum >= SIM_STEP && steps < 600) {
     if (started && !gameOver) { window.__frames = (window.__frames || 0) + 1; updateWorld(); }
     simAccum -= SIM_STEP;
-    guard++;
+    steps++;
   }
   if (keys['r'] && !started) startGame();
 }
@@ -5424,8 +5434,7 @@ window.__debug = () => ({
 window.__spawn = (kind) => {
   if (!started || gameOver) return;
   const t = ZTYPES[kind]; if (!t) return;
-  makeZombie(t, W + 30);
-  const e = enemies[enemies.length - 1]; e.hp = e.maxHp = 20000;
+  makeZombie(t, W - 200);   // 屏内右侧生成真身（真实数值），行为立即可观测
 };
 
 reset();
