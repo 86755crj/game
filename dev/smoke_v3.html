@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>smoke v3</title></head>
+<body>
+<iframe id="g" src="file:///Users/crj/projects/game/index.html" width="1280" height="760"></iframe>
+<script>
+const errors = [];
+const frame = document.getElementById('g');
+const press = (w, k, holdMs) => {
+  try {
+    w.document.dispatchEvent(new w.KeyboardEvent('keydown', {key: k, bubbles: true}));
+    w.dispatchEvent(new w.KeyboardEvent('keydown', {key: k, bubbles: true}));
+    setTimeout(() => {
+      w.document.dispatchEvent(new w.KeyboardEvent('keyup', {key: k, bubbles: true}));
+      w.dispatchEvent(new w.KeyboardEvent('keyup', {key: k, bubbles: true}));
+    }, holdMs || 300);
+  } catch (e) { errors.push('key ' + k + ': ' + e.message); }
+};
+const dbg = w => { try { return typeof w.__debug === 'function' ? w.__debug() : null; } catch (e) { errors.push('__debug: ' + e.message); return null; } };
+
+frame.addEventListener('load', () => {
+  const w = frame.contentWindow;
+  w.addEventListener('error', e => errors.push(`${e.message} @ line ${e.lineno}`));
+
+  try { w.startGame(); console.log('SMOKE: startGame called'); }
+  catch (err) { console.log('SMOKE_FAIL: startGame threw: ' + err.message); }
+
+  // t=2s 大军(R)  t=4s 盾卫(F)
+  setTimeout(() => { press(w, 'r'); console.log('SMOKE: pressed R'); }, 2000);
+  setTimeout(() => { press(w, 'f'); console.log('SMOKE: pressed F'); }, 4000);
+
+  // t=6s 验军队+盾卫, 召唤飞船(E)
+  setTimeout(() => {
+    const d = dbg(w);
+    if (d) {
+      console.log(`SMOKE_ARMY: alive=${d.armyAlive} pool=${d.armyPool}`);
+      console.log(`SMOKE_GUARD: guard=${d.guard} hp=${d.guardHp}`);
+      if (!(d.armyAlive > 30)) console.log('SMOKE_FAIL: army alive<=30');
+      if (d.guard !== true) console.log('SMOKE_FAIL: 按F后盾卫未在场');
+    } else { console.log('SMOKE_FAIL: __debug不可用'); }
+    press(w, 'e'); console.log('SMOKE: pressed E');
+  }, 6000);
+
+  // t=9s 注入2只机枪兵僵尸 + 验登船
+  setTimeout(() => {
+    const d = dbg(w);
+    if (d) {
+      console.log(`SMOKE_SHIP: ship=${d.ship} piloting=${d.piloting} shipHp=${d.shipHp}`);
+      if (d.piloting !== true) console.log('SMOKE_WARN: 按E后未登船');
+    }
+    press(w, 'j', 2000); setTimeout(() => press(w, 'k'), 700);
+  }, 9000);
+
+  // t=12.3s 注入2只机枪兵僵尸并同步查验（__spawn同步推入即可见；
+  // 实测大军集火0.3s即可绞碎330血真身，异步等待窗口不可靠）
+  setTimeout(() => {
+    try {
+      if (typeof w.__spawn === 'function') {
+        w.__spawn('mgunner'); w.__spawn('mgunner');
+        const d = dbg(w);
+        console.log(`SMOKE_MG: mg=${d ? d.mg : '?'} blocks=${d ? d.guardBlocks : '?'}`);
+        if (!d || !(d.mg >= 1)) console.log('SMOKE_FAIL: __spawn注入后场上无机枪兵僵尸');
+      } else console.log('SMOKE_FAIL: __spawn钩子不存在');
+    } catch (e) { console.log('SMOKE_FAIL: __spawn threw: ' + e.message); }
+  }, 12300);
+
+  // t=15s 跳伞(E) 落地混战(J+A)
+  setTimeout(() => {
+    press(w, 'e');
+    setTimeout(() => { press(w, 'j', 3000); press(w, 'a', 1500); }, 600);
+  }, 15000);
+
+  // t=21s 终检
+  setTimeout(() => {
+    const d = dbg(w);
+    if (d) console.log('SMOKE_STATE: ' + JSON.stringify(d));
+    if (errors.length === 0) console.log('SMOKE_OK: 21秒全流程零运行时错误');
+    else console.log('SMOKE_ERRORS(' + errors.length + '): ' + errors.slice(0, 10).join(' || '));
+  }, 21000);
+});
+</script>
+</body>
+</html>

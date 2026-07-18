@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"></head><body>
+<iframe id="g" src="file:///Users/crj/projects/game/index.html" width="1280" height="760"></iframe>
+<script>
+const frame = document.getElementById('g');
+frame.addEventListener('load', () => {
+  const w = frame.contentWindow;
+  w.addEventListener('error', e => console.log('PROBE_ERR: ' + e.message + ' @' + e.lineno));
+  w.startGame();
+  setTimeout(() => { w.__spawn('mgunner'); console.log('PROBE: spawned'); }, 1000);
+  setTimeout(() => { const d = w.__debug(); console.log('PROBE_T1.5: mg=' + d.mg + ' zombies=' + d.zombies + ' playerHp=' + d.playerHp); }, 1500);
+  setTimeout(() => { const d = w.__debug(); console.log('PROBE_T4: mg=' + d.mg + ' playerHp=' + d.playerHp); }, 4000);
+  setTimeout(() => { w.__spawn('mgunner'); w.document.dispatchEvent(new w.KeyboardEvent('keydown',{key:'f',bubbles:true})); }, 4500);
+  setTimeout(() => { const d = w.__debug(); console.log('PROBE_T8: mg=' + d.mg + ' guard=' + d.guard + ' blocks=' + d.guardBlocks + ' playerHp=' + d.playerHp); }, 8000);
+});
+</script></body></html>
