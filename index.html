@@ -122,6 +122,19 @@
     box-shadow: 0 0 8px rgba(255,140,60,0.5);
   }
   #armyHud.dead { color: #888; border-color: #555; }
+  /* 🚀 飞船 HUD（E 技能位三态：就绪 / 冷却 / 驾驶中） */
+  #shipHud {
+    position: absolute; top: 76px; left: 10px;
+    background: rgba(0,0,0,0.6); border: 1px solid #4aa0d0;
+    border-radius: 6px; padding: 4px 10px;
+    color: #7ac0ff; font-size: 14px; pointer-events: none;
+    font-weight: bold; text-shadow: 1px 1px 2px black;
+  }
+  #shipHud.piloting {
+    color: #aef0ff; border-color: #aef0ff;
+    box-shadow: 0 0 8px rgba(120,200,255,0.6);
+  }
+  #shipHud.cooldown { color: #888; border-color: #555; }
   #bossBar {
     position: absolute; top: 50px; left: 50%;
     transform: translateX(-50%); width: 480px; display: none;
@@ -198,6 +211,7 @@
       <div class="slot" data-w="allies">Q→👥</div>
     </div>
     <div id="armyHud" class="ready">📻 按R召唤大军</div>
+    <div id="shipHud" class="ready">🚀 按E召唤飞船</div>
     <button id="soundToggle" onclick="toggleSound()">🔊 音效</button>
     <div id="bossBar">
       <div class="label" id="bossName">B O S S</div>
@@ -211,6 +225,7 @@
       <div class="tpad right">
         <button class="tbtn" data-key=" ">⬆</button>
         <button class="tbtn" id="btnArmy">📻</button>
+        <button class="tbtn" id="btnShip">🚀</button>
         <button class="tbtn weapon" id="btnWeapon">切武器</button>
         <button class="tbtn fire" data-key="j">🔥</button>
       </div>
@@ -230,6 +245,7 @@
     <span><span class="key">K</span> 冲刺</span>
     <span><span class="key">M</span> 静音</span>
     <span><span class="key">R</span> 召唤大军 / 重开</span>
+    <span><span class="key">E</span> 召唤飞船 / 跳伞</span>
   </div>
 
 <script>
@@ -247,6 +263,7 @@ const bossBar = document.getElementById('bossBar');
 const bossHpEl = document.getElementById('bossHp');
 const bossNameEl = document.getElementById('bossName');
 const armyHudEl = document.getElementById('armyHud');
+const shipHudEl = document.getElementById('shipHud');
 
 const WEAPONS = ['gatling', 'fire', 'grenade', 'missile', 'laser', 'plasma', 'radio', 'meteor', 'sticky', 'drone', 'airforce', 'allies'];
 const WEAPON_INFO = {
@@ -285,6 +302,8 @@ window.addEventListener('keydown', e => {
   if (k === '0') selectWeapon('drone');
   // R = 召唤万人大军（游戏进行中，keydown 边沿直触，不占武器槽）
   if (k === 'r' && !keys[k] && started && !gameOver) fireArmy();
+  // E = 召唤飞船 / 驾驶中再按跳伞（keydown 边沿直触，不占武器槽）
+  if (k === 'e' && !keys[k] && started && !gameOver) fireShip();
   keys[k] = true;
 });
 window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
@@ -319,6 +338,13 @@ if (btnArmy) {
   const summon = (e) => { e.preventDefault(); ensureAudio(); fireArmy(); };
   btnArmy.addEventListener('touchstart', summon, { passive: false });
   btnArmy.addEventListener('click', summon);
+}
+// 触屏「🚀 飞船」按钮：直触召唤 / 跳伞（不走 keys 状态表）
+const btnShip = document.getElementById('btnShip');
+if (btnShip) {
+  const summonShipBtn = (e) => { e.preventDefault(); ensureAudio(); fireShip(); };
+  btnShip.addEventListener('touchstart', summonShipBtn, { passive: false });
+  btnShip.addEventListener('click', summonShipBtn);
 }
 
 // ====================================================================
@@ -644,6 +670,73 @@ function sfxArmyVolley() {
   src.start(t); src.stop(t + 0.12);
 }
 
+// 飞船召唤：低鸣上扫 + 反重力嗡嗡（参考 sfxAirforce 风格）
+function sfxShipSummon() {
+  if (!audioCtx || !soundOn) return;
+  const t = audioCtx.currentTime;
+  // 低鸣上扫
+  const osc = audioCtx.createOscillator();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(60, t);
+  osc.frequency.exponentialRampToValueAtTime(320, t + 0.5);
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(0.35, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+  osc.connect(g); g.connect(masterGain);
+  osc.start(t); osc.stop(t + 0.6);
+  // 反重力嗡嗡（颤音 sine）
+  const osc2 = audioCtx.createOscillator();
+  osc2.type = 'sine'; osc2.frequency.value = 180;
+  const lfo = audioCtx.createOscillator(); lfo.frequency.value = 14;
+  const lfoG = audioCtx.createGain(); lfoG.gain.value = 40;
+  lfo.connect(lfoG); lfoG.connect(osc2.frequency);
+  const g2 = audioCtx.createGain();
+  g2.gain.setValueAtTime(0, t);
+  g2.gain.linearRampToValueAtTime(0.2, t + 0.1);
+  g2.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
+  osc2.connect(g2); g2.connect(masterGain);
+  osc2.start(t); osc2.stop(t + 0.7);
+  lfo.start(t); lfo.stop(t + 0.7);
+}
+
+// 飞船引擎持续音：低频嗡鸣（参考 startLaserSound 结构，start/stop 配对）
+let shipEngOsc = null, shipEngOsc2 = null, shipEngLfo = null, shipEngGain = null;
+function startShipEngine() {
+  if (!audioCtx || !soundOn || shipEngOsc) return;
+  const t = audioCtx.currentTime;
+  shipEngOsc = audioCtx.createOscillator();
+  shipEngOsc.type = 'sawtooth'; shipEngOsc.frequency.value = 70;
+  shipEngOsc2 = audioCtx.createOscillator();
+  shipEngOsc2.type = 'sine'; shipEngOsc2.frequency.value = 110;
+  shipEngLfo = audioCtx.createOscillator();
+  shipEngLfo.frequency.value = 8;
+  const lfoG = audioCtx.createGain();
+  lfoG.gain.value = 14;
+  shipEngLfo.connect(lfoG); lfoG.connect(shipEngOsc.frequency);
+  const filt = audioCtx.createBiquadFilter();
+  filt.type = 'lowpass'; filt.frequency.value = 300;
+  shipEngGain = audioCtx.createGain();
+  shipEngGain.gain.setValueAtTime(0, t);
+  shipEngGain.gain.linearRampToValueAtTime(0.12, t + 0.15);
+  shipEngOsc.connect(filt); shipEngOsc2.connect(filt);
+  filt.connect(shipEngGain); shipEngGain.connect(masterGain);
+  shipEngOsc.start(); shipEngOsc2.start(); shipEngLfo.start();
+}
+function stopShipEngine() {
+  if (!shipEngOsc) return;
+  const t = audioCtx.currentTime;
+  shipEngGain.gain.cancelScheduledValues(t);
+  shipEngGain.gain.setValueAtTime(shipEngGain.gain.value, t);
+  shipEngGain.gain.linearRampToValueAtTime(0, t + 0.12);
+  const o1 = shipEngOsc, o2 = shipEngOsc2, l = shipEngLfo;
+  setTimeout(() => {
+    try { o1.stop(); } catch(e){}
+    try { o2.stop(); } catch(e){}
+    try { l.stop(); } catch(e){}
+  }, 150);
+  shipEngOsc = null; shipEngOsc2 = null; shipEngLfo = null; shipEngGain = null;
+}
+
 // 等离子炮发射音：低频充能 + 高频啸叫
 function sfxPlasmaLaunch() {
   if (!audioCtx || !soundOn) return;
@@ -850,6 +943,9 @@ const ARMY_POOL_INIT = 10000;       // 一万大军总兵力
 let armyActive, armyPool, army, armyElitesSpawned;
 let armySpawnTimer, armyVolleyTimer, armyBannerTimer, armyTipTimer, armyTipText;
 
+// ===== 功能B：🚀 可驾驶飞船（召唤登船亲自开）=====
+let ship, shipCD, shipBannerTimer;
+
 function reset() {
   player = {
     x: W/2, y: GROUND, vx: 0, vy: 0,
@@ -859,10 +955,12 @@ function reset() {
     fireBreathing: 0, walkPhase: 0, idlePhase: 0,
     recoil: 0, landingCrouch: 0, prevOnGround: true,
     blinkTimer: 120, laserActive: 0,
+    piloting: false, parachute: false,
     drones: []
   };
   stopFireBreathSound();
   stopLaserSound();
+  stopShipEngine();
   bullets = []; enemies = []; particles = []; supplies = []; projectiles = []; airstrikeQueue = []; meteorQueue = [];
   boss = null; score = 0; wave = 1;
   waveSpawned = 0; waveTotal = 0;
@@ -873,10 +971,13 @@ function reset() {
   armyActive = false; armyPool = ARMY_POOL_INIT; army = []; armyElitesSpawned = false;
   armySpawnTimer = 0; armyVolleyTimer = 0; armyBannerTimer = 0; armyTipTimer = 0; armyTipText = '';
   planes.length = 0;   // 顺手修复：planes 是模块级全局但旧 reset() 漏清
+  // 飞船状态复位
+  ship = null; shipCD = 0; shipBannerTimer = 0;
   startWave();
   updateHUD();
   updateWeaponHud();
   updateArmyHud();
+  updateShipHud();
   bossBar.style.display = 'none';
 }
 function startWave() {
@@ -896,6 +997,8 @@ function endGame(win) {
   bossBar.style.display = 'none';
   stopFireBreathSound();
   stopLaserSound();
+  stopShipEngine();                        // 结束路径：停飞船引擎持续音
+  if (player) player.piloting = false;     // 若在驾驶中，收尾状态
   if (win) sfxWin(); else sfxLose();
   overlay.innerHTML = win
     ? `<div>🏆 胜利！</div><div class="small">击杀 ${score} 个僵尸</div><button onclick="startGame()">再玩一次</button>`
@@ -904,6 +1007,7 @@ function endGame(win) {
 }
 function selectWeapon(w) {
   if (!player || player.weapon === w) return;
+  if (player.piloting) return;   // 驾驶飞船期间吞掉切武器输入
   player.weapon = w;
   player.fireCD = 10;
   if (w !== 'fire') stopFireBreathSound();
@@ -913,6 +1017,7 @@ function selectWeapon(w) {
 }
 function cycleWeapon() {
   if (!player) return;
+  if (player.piloting) return;   // 驾驶飞船期间吞掉切武器输入
   const i = WEAPONS.indexOf(player.weapon);
   selectWeapon(WEAPONS[(i + 1) % WEAPONS.length]);
 }
@@ -1556,6 +1661,9 @@ function drawMissileLauncher() {
 // 玩家更新 / 攻击
 // ====================================================================
 function updatePlayer() {
+  // 驾驶飞船期间：整段走飞船逻辑（updateShip 处理），跳过地面移动/武器/冲刺/跳跃。
+  // K 不再触发冲刺，数字键/Q 切武器也已在各自函数吞掉。
+  if (player.piloting) return;
   const speed = player.dashing > 0 ? 9 : 4.2;
   if (keys['a']) { player.vx = -speed; player.facing = -1; }
   else if (keys['d']) { player.vx = speed; player.facing = 1; }
@@ -1620,11 +1728,14 @@ function updatePlayer() {
   const wasInAir = !player.onGround;
   player.x += player.vx;
   player.vy += 0.6;
+  // 跳伞缓降：限制下落速度形成降落伞手感
+  if (player.parachute && !player.onGround && player.vy > 2.2) player.vy = 2.2;
   player.y += player.vy;
   if (player.y >= GROUND) {
     player.y = GROUND;
     player.vy = 0;
     player.onGround = true;
+    player.parachute = false;   // 落地收伞
     if (wasInAir) {
       player.landingCrouch = 10;
       // 落地尘土
@@ -2666,6 +2777,329 @@ function drawArmyGunner(a) {
     ctx.shadowBlur = 0;
   }
   ctx.filter = 'none';
+  ctx.restore();
+}
+
+// ====================================================================
+// 功能B：🚀 可驾驶飞船（召唤登船亲自开）
+// 状态机 arriving → landing → piloted →（ejecting 离场 / 爆毁）
+// 采用坐标同步方案：piloting 时每帧 player.x=ship.x, player.y=ship.y，
+// 一切"跟随 player"的系统（索敌/僵尸 AI/无人机/背景）自然成立。
+// ====================================================================
+function updateShipHud() {
+  if (!shipHudEl) return;
+  if (player && player.piloting) {
+    shipHudEl.textContent = '🚀 驾驶中';
+    shipHudEl.className = 'piloting';
+  } else if (ship) {
+    shipHudEl.textContent = '🚀 降临中';
+    shipHudEl.className = 'ready';
+  } else if (shipCD > 0) {
+    shipHudEl.textContent = '🚀 冷却 ' + Math.ceil(shipCD / 60) + 's';
+    shipHudEl.className = 'cooldown';
+  } else {
+    shipHudEl.textContent = '🚀 按E召唤飞船';
+    shipHudEl.className = 'ready';
+  }
+}
+
+// E 触发：无船且冷却好 → 召唤；驾驶中 → 主动跳伞
+function fireShip() {
+  if (!started || gameOver) return;
+  if (player.piloting) { ejectShip(true); return; }   // 驾驶中再按 E = 主动跳伞
+  if (ship) return;                                    // 正在降临 / 离场：忽略
+  if (shipCD > 0) return;                              // 冷却中：忽略（HUD 已显示秒数）
+  summonShip();
+}
+
+function summonShip() {
+  ship = {
+    state: 'arriving',
+    x: player.x, y: -60,
+    vx: 0, vy: 0,
+    facing: player.facing || 1,
+    hp: 500, maxHp: 500,
+    life: 1500,                 // 驾驶持续 1500 帧(25s)
+    tilt: 0, fireCD: 0, bombCD: 0,
+    gunToggle: 0, invuln: 0
+  };
+  sfxShipSummon();
+  updateShipHud();
+}
+
+// 降落完成 → 自动登船
+function boardShip() {
+  ship.state = 'piloted';
+  ship.y = GROUND - 40;
+  player.piloting = true;
+  player.x = ship.x; player.y = ship.y;
+  stopFireBreathSound();        // 若登船前正在喷火/激光，收尾持续音
+  stopLaserSound();
+  startShipEngine();            // 引擎持续音：登船 start
+  shipBannerTimer = 150;        // 操作提示显示 150 帧
+  updateShipHud();
+}
+
+// 主动 / 时间耗尽跳伞：玩家降落伞缓降，飞船拉升离场
+function ejectShip(manual) {
+  if (!ship) return;
+  player.piloting = false;
+  player.x = ship.x; player.y = ship.y;
+  player.vx = 0; player.vy = 1;
+  player.onGround = false;
+  player.invuln = 60;           // 出舱短暂无敌，避免刚落地被秒
+  player.parachute = true;
+  ship.state = 'ejecting';
+  ship.vy = -8;
+  stopShipEngine();             // 结束路径：停引擎音
+  shipCD = 2400;                // 冷却 2400 帧(40s)
+  updateShipHud();
+}
+
+// 船体 HP 耗尽：大爆炸 + 震屏，玩家弹射跳伞
+function destroyShip() {
+  if (!ship) return;
+  const sx = ship.x, sy = ship.y;
+  for (let i = 0; i < 44; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = 2 + Math.random() * 8;
+    particles.push({
+      x: sx, y: sy,
+      vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 1,
+      life: 30 + Math.random() * 24,
+      color: ['#fff','#ffd54a','#ff8c00','#ff3030','#88ccff'][i % 5],
+      size: 4 + Math.random() * 6, glow: true, shrink: true,
+      gravity: i % 3 === 0
+    });
+  }
+  shake = Math.max(shake, 20);
+  sfxExplode();
+  player.piloting = false;
+  player.x = sx; player.y = sy;
+  player.vx = 0; player.vy = 1;
+  player.onGround = false;
+  player.invuln = 60;
+  player.parachute = true;
+  stopShipEngine();             // 结束路径：停引擎音
+  ship = null;
+  shipCD = 2400;
+  updateShipHud();
+}
+
+// 底部反重力喷口蓝色离子焰
+function shipThrustParticles() {
+  if (!ship) return;
+  for (let i = 0; i < 2; i++) {
+    particles.push({
+      x: ship.x + (Math.random() - 0.5) * 22,
+      y: ship.y + 16 + Math.random() * 4,
+      vx: (Math.random() - 0.5) * 1.5,
+      vy: 1.4 + Math.random() * 2,
+      life: 12, color: ['#88ccff','#4488ff','#ffffff'][i % 3],
+      size: 3 + Math.random() * 2, glow: true, shrink: true
+    });
+  }
+}
+
+function updateShip() {
+  if (shipBannerTimer > 0) shipBannerTimer--;
+  if (!ship) { if (shipCD > 0) shipCD--; updateShipHud(); return; }
+  if (ship.invuln > 0) ship.invuln--;
+
+  if (ship.state === 'arriving') {
+    ship.x += (player.x - ship.x) * 0.1;
+    ship.y += 5;
+    shipThrustParticles();
+    if (ship.y >= 140) ship.state = 'landing';
+  } else if (ship.state === 'landing') {
+    ship.x += (player.x - ship.x) * 0.12;
+    ship.y += 5;
+    shipThrustParticles();
+    // 喷尘
+    if (Math.random() < 0.5) {
+      particles.push({
+        x: ship.x + (Math.random() - 0.5) * 40, y: GROUND,
+        vx: (Math.random() - 0.5) * 3, vy: -Math.random() * 2,
+        life: 16, color: '#8a7a5a', size: 3, shrink: true
+      });
+    }
+    if (ship.y >= GROUND - 40) boardShip();
+  } else if (ship.state === 'piloted') {
+    updateShipPilot();
+  } else if (ship.state === 'ejecting') {
+    ship.vy = -8;
+    ship.y += ship.vy;
+    ship.tilt *= 0.9;
+    shipThrustParticles();
+    if (ship.y < -80) ship = null;
+  }
+  updateShipHud();
+}
+
+function updateShipPilot() {
+  ship.life--;
+  // 悬浮艇手感：各轴 lerp 惯性缓动；速度 6
+  let ax = 0, ay = 0;
+  if (keys['a']) ax = -1; else if (keys['d']) ax = 1;
+  if (keys['w'] || keys[' '] || keys['arrowup']) ay = -1;
+  else if (keys['s'] || keys['arrowdown']) ay = 1;
+  const SP = 6;
+  ship.vx += (ax * SP - ship.vx) * 0.12;
+  ship.vy += (ay * SP - ship.vy) * 0.12;
+  ship.x += ship.vx;
+  ship.y += ship.vy;
+  ship.x = Math.max(40, Math.min(W - 40, ship.x));
+  ship.y = Math.max(130, Math.min(GROUND - 30, ship.y));
+  if (ax !== 0) ship.facing = ax;
+  // 机身随移动方向小幅倾斜 ±0.15
+  ship.tilt = Math.max(-0.15, Math.min(0.15, ship.vx * 0.025));
+  shipThrustParticles();
+
+  // J = 双管激光（每 4 帧一发，左右管交替，dmg20/速度18 ≈300DPS）
+  ship.fireCD--;
+  if ((keys['j'] || mouseDown) && ship.fireCD <= 0) {
+    fireShipLaser();
+    ship.fireCD = 4;
+  }
+  // K = 下投炸弹（CD 45，重力下落，落地/命中 explodeAt(x,y,90,120)）
+  ship.bombCD--;
+  if (keys['k'] && ship.bombCD <= 0) {
+    dropShipBomb();
+    ship.bombCD = 45;
+  }
+
+  // 时间耗尽 = 自动跳伞
+  if (ship.life <= 0) { ejectShip(false); return; }
+
+  // 坐标同步：一切"跟随 player"的系统自然成立
+  player.x = ship.x; player.y = ship.y;
+}
+
+function fireShipLaser() {
+  ship.gunToggle ^= 1;
+  const side = ship.gunToggle ? 1 : -1;   // 左右管交替
+  const bx = ship.x + side * 30;
+  const by = ship.y + 2;
+  const target = findNearestTarget(ship.x, ship.y);
+  let vx, vy;
+  if (target) {
+    const dx = target.x - bx, dy = (target.y - 30) - by;
+    const len = Math.hypot(dx, dy) || 1;
+    vx = dx / len * 18; vy = dy / len * 18;
+  } else {
+    vx = (ship.facing || 1) * 18; vy = 0;
+  }
+  bullets.push({ x: bx, y: by, vx, vy, life: 40, dmg: 20, fromPlayer: true, tracer: 'ship' });
+  particles.push({
+    x: bx, y: by, vx: vx * 0.12, vy: vy * 0.12,
+    life: 5, color: '#aef0ff', size: 3, glow: true, shrink: true
+  });
+}
+
+function dropShipBomb() {
+  // 复用 projectiles 的 'bomb' 结算（重力下落，落地/命中 explodeAt）
+  projectiles.push({
+    type: 'bomb',
+    x: ship.x, y: ship.y + 16,
+    vx: ship.vx * 0.4, vy: 2,
+    life: 300, dmg: 120, radius: 90, fromPlayer: true, rot: 0,
+    palette: { p: ['#fff','#ffd54a','#ff8c00','#ff3030','#888'], ring: '#ff8c00' }
+  });
+  sfxGrenadeLaunch();
+}
+
+// 银灰 + 酒红涂装武装炮艇：驾驶舱内画钢铁暴龙头剪影（绿眼发光）
+function drawShip() {
+  if (!ship) return;
+  ctx.save();
+  ctx.translate(ship.x, ship.y);
+  ctx.rotate(ship.tilt || 0);
+
+  // 底部反重力喷口辉光（蓝）
+  ctx.fillStyle = 'rgba(90,170,255,0.35)';
+  ctx.beginPath(); ctx.ellipse(0, 20, 26, 8, 0, 0, Math.PI*2); ctx.fill();
+
+  // 短翼 + 激光炮（左右各一门）
+  ctx.fillStyle = '#6a7280';
+  ctx.fillRect(-46, -2, 20, 7);
+  ctx.fillRect(26, -2, 20, 7);
+  ctx.fillStyle = '#3a3f48';
+  ctx.fillRect(-52, 0, 10, 4);
+  ctx.fillRect(42, 0, 10, 4);
+  ctx.fillStyle = '#88ccff';
+  ctx.shadowColor = '#88ccff'; ctx.shadowBlur = 5;
+  ctx.fillRect(-53, 1, 3, 2);
+  ctx.fillRect(50, 1, 3, 2);
+  ctx.shadowBlur = 0;
+
+  // 机身（银灰主体）
+  ctx.fillStyle = '#b8bfc8';
+  ctx.beginPath();
+  ctx.moveTo(-34, 2);
+  ctx.lineTo(-20, -14);
+  ctx.lineTo(20, -14);
+  ctx.lineTo(34, 2);
+  ctx.lineTo(20, 16);
+  ctx.lineTo(-20, 16);
+  ctx.closePath(); ctx.fill();
+  // 顶部银色高光
+  ctx.fillStyle = '#dfe4ea';
+  ctx.beginPath();
+  ctx.moveTo(-20, -14); ctx.lineTo(20, -14); ctx.lineTo(16, -8); ctx.lineTo(-16, -8);
+  ctx.closePath(); ctx.fill();
+  // 酒红涂装条
+  ctx.fillStyle = '#8b1a1a';
+  ctx.fillRect(-30, 6, 60, 5);
+  ctx.fillStyle = '#b83030';
+  ctx.fillRect(-30, 6, 60, 2);
+
+  // 前部玻璃驾驶舱
+  ctx.fillStyle = 'rgba(60,90,120,0.85)';
+  ctx.beginPath();
+  ctx.ellipse(16, -2, 15, 11, 0, 0, Math.PI*2); ctx.fill();
+  ctx.strokeStyle = '#9ab0c0'; ctx.lineWidth = 1.5; ctx.stroke();
+  // 舱内钢铁暴龙头剪影
+  ctx.fillStyle = '#101418';
+  ctx.beginPath();
+  ctx.moveTo(8, 3); ctx.lineTo(10, -6); ctx.lineTo(22, -6);
+  ctx.lineTo(26, -1); ctx.lineTo(20, 5); ctx.closePath(); ctx.fill();
+  // 绿色发光眼
+  ctx.fillStyle = '#00ff88';
+  ctx.shadowColor = '#00ff88'; ctx.shadowBlur = 6;
+  ctx.fillRect(18, -3, 4, 3);
+  ctx.shadowBlur = 0;
+
+  ctx.restore();
+
+  // ── 船顶血条 + 船侧能量(剩余时间)条：屏幕空间，避免随机身倾斜 ──
+  const bw = 44;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(ship.x - bw/2 - 1, ship.y - 30, bw + 2, 5);
+  ctx.fillStyle = ship.invuln > 0 ? '#fff' : '#ff5050';
+  ctx.fillRect(ship.x - bw/2, ship.y - 29, bw * Math.max(0, ship.hp/ship.maxHp), 3);
+  if (ship.state === 'piloted') {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(ship.x - bw/2 - 1, ship.y - 24, bw + 2, 4);
+    ctx.fillStyle = '#4ad0ff';
+    ctx.fillRect(ship.x - bw/2, ship.y - 23, bw * Math.max(0, ship.life/1500), 2);
+  }
+}
+
+// 玩家跳伞小动画：头顶伞盖（酒红 + 米白）
+function drawParachute() {
+  ctx.save();
+  ctx.translate(player.x, player.y);
+  ctx.strokeStyle = '#ccc'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(-14, -70); ctx.lineTo(-4, -42);
+  ctx.moveTo(14, -70); ctx.lineTo(4, -42);
+  ctx.stroke();
+  ctx.fillStyle = '#8b1a1a';
+  ctx.beginPath();
+  ctx.moveTo(-22, -70); ctx.quadraticCurveTo(0, -100, 22, -70); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#f0e8d0';
+  ctx.beginPath();
+  ctx.moveTo(-22, -70); ctx.quadraticCurveTo(0, -100, 0, -70); ctx.closePath(); ctx.fill();
   ctx.restore();
 }
 
@@ -3732,7 +4166,13 @@ function updateEnemies() {
     }
 
     if (Math.abs(z.x - player.x) < 30 && Math.abs(z.y - player.y) < 50) {
-      if (player.invuln <= 0) {
+      if (player.piloting) {
+        // 登船期间玩家本体无敌：|dy|<50 自然只在飞船低飞时够到 → 改扣 ship.hp
+        if (ship) {
+          ship.hp -= z.dmg * 0.5;
+          if (ship.hp <= 0) destroyShip();
+        }
+      } else if (player.invuln <= 0) {
         const mul = (player.drones && player.drones.length > 0) ? 0.25 : 1;
         player.hp -= z.dmg * mul;
         if (player.hp <= 0) endGame(false);
@@ -3836,7 +4276,17 @@ function updateBoss() {
 
   const range = 50 * boss.scale * 0.7;
   if (Math.abs(boss.x - player.x) < range && Math.abs(boss.y - player.y) < 70) {
-    if (player.invuln <= 0) {
+    if (player.piloting) {
+      // 玩家本体无敌：Boss 近战改扣 ship.hp，沿用 30 帧 invuln 门控
+      if (ship && ship.invuln <= 0) {
+        ship.hp -= boss.dmg * 12;
+        ship.invuln = 30;
+        ship.vy = -6;
+        sfxHurt();
+        shake = Math.max(shake, 8);
+        if (ship.hp <= 0) destroyShip();
+      }
+    } else if (player.invuln <= 0) {
       const mul = (player.drones && player.drones.length > 0) ? 0.25 : 1;
       player.hp -= boss.dmg * mul;
       player.invuln = 30;
@@ -4009,6 +4459,12 @@ function drawBullets() {
       ctx.shadowColor = '#ff6000'; ctx.shadowBlur = 5;
       ctx.fillRect(b.x - 4, b.y - 0.5, 8, 2);
       ctx.shadowBlur = 0;
+    } else if (b.tracer === 'ship') {
+      // 飞船双管激光：蓝白光弹
+      ctx.fillStyle = '#aef0ff';
+      ctx.shadowColor = '#3aa0ff'; ctx.shadowBlur = 8;
+      ctx.fillRect(b.x - 7, b.y - 1.5, 14, 3);
+      ctx.shadowBlur = 0;
     } else {
       ctx.fillStyle = '#ffd54a';
       ctx.shadowColor = '#ff8c00'; ctx.shadowBlur = 8;
@@ -4159,6 +4615,7 @@ function updateWorld() {
   updateAllies();
   updateArmy();
   updatePlanes();
+  updateShip();
   updateEnemies();
   updateBoss();
   updateParticles();
@@ -4180,10 +4637,12 @@ function render() {
     enemies.forEach(drawZombie);
     drawBoss();
     drawArmy();          // 士兵在主角身后一层
-    drawPlayer();
+    if (!player.piloting) drawPlayer();   // 登船后暴龙本体不再绘制（进了驾驶舱）
+    if (player.parachute) drawParachute();
     drawDrones();
     drawAllies();
     drawPlanes();
+    drawShip();          // 飞船顶层附近，不被遮挡
     drawBullets();
     drawProjectiles();
     drawLaserBeam();
@@ -4218,6 +4677,13 @@ function render() {
     ctx.font = 'bold 22px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(armyTipText, W/2, 90);
+  }
+  // 🚀 飞船：登船操作提示（150 帧）
+  if (shipBannerTimer > 0 && started) {
+    ctx.fillStyle = `rgba(150,220,255,${Math.min(1, shipBannerTimer/40)})`;
+    ctx.font = 'bold 22px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('🚀 WASD飞行 · J激光 · K投弹 · E跳伞', W/2, 150);
   }
   ctx.restore();
 }
