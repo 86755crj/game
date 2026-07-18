@@ -109,6 +109,19 @@
     border-color: #ffd54a; opacity: 1;
     box-shadow: 0 0 8px rgba(255,213,74,0.5);
   }
+  /* 万人大军 HUD（计数 + R技能位三态） */
+  #armyHud {
+    position: absolute; top: 44px; right: 10px;
+    background: rgba(0,0,0,0.6); border: 1px solid #b03030;
+    border-radius: 6px; padding: 4px 10px;
+    color: #ffb060; font-size: 14px; pointer-events: none;
+    font-weight: bold; text-shadow: 1px 1px 2px black;
+  }
+  #armyHud.active {
+    color: #ffd54a; border-color: #ffd54a;
+    box-shadow: 0 0 8px rgba(255,140,60,0.5);
+  }
+  #armyHud.dead { color: #888; border-color: #555; }
   #bossBar {
     position: absolute; top: 50px; left: 50%;
     transform: translateX(-50%); width: 480px; display: none;
@@ -184,6 +197,7 @@
       <div class="slot" data-w="airforce">Q→🛩️</div>
       <div class="slot" data-w="allies">Q→👥</div>
     </div>
+    <div id="armyHud" class="ready">📻 按R召唤大军</div>
     <button id="soundToggle" onclick="toggleSound()">🔊 音效</button>
     <div id="bossBar">
       <div class="label" id="bossName">B O S S</div>
@@ -196,6 +210,7 @@
       </div>
       <div class="tpad right">
         <button class="tbtn" data-key=" ">⬆</button>
+        <button class="tbtn" id="btnArmy">📻</button>
         <button class="tbtn weapon" id="btnWeapon">切武器</button>
         <button class="tbtn fire" data-key="j">🔥</button>
       </div>
@@ -214,7 +229,7 @@
     <span><span class="key">1</span>-<span class="key">8</span> 选武器</span>
     <span><span class="key">K</span> 冲刺</span>
     <span><span class="key">M</span> 静音</span>
-    <span><span class="key">R</span> 重开</span>
+    <span><span class="key">R</span> 召唤大军 / 重开</span>
   </div>
 
 <script>
@@ -231,6 +246,7 @@ const overlay = document.getElementById('overlay');
 const bossBar = document.getElementById('bossBar');
 const bossHpEl = document.getElementById('bossHp');
 const bossNameEl = document.getElementById('bossName');
+const armyHudEl = document.getElementById('armyHud');
 
 const WEAPONS = ['gatling', 'fire', 'grenade', 'missile', 'laser', 'plasma', 'radio', 'meteor', 'sticky', 'drone', 'airforce', 'allies'];
 const WEAPON_INFO = {
@@ -267,6 +283,8 @@ window.addEventListener('keydown', e => {
   if (k === '8') selectWeapon('meteor');
   if (k === '9') selectWeapon('sticky');
   if (k === '0') selectWeapon('drone');
+  // R = 召唤万人大军（游戏进行中，keydown 边沿直触，不占武器槽）
+  if (k === 'r' && !keys[k] && started && !gameOver) fireArmy();
   keys[k] = true;
 });
 window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
@@ -294,6 +312,13 @@ if (btnW) {
   const cycle = (e) => { e.preventDefault(); ensureAudio(); cycleWeapon(); };
   btnW.addEventListener('touchstart', cycle, { passive: false });
   btnW.addEventListener('click', cycle);
+}
+// 触屏「📻 大军」按钮：直触召唤（不走 keys 状态表）
+const btnArmy = document.getElementById('btnArmy');
+if (btnArmy) {
+  const summon = (e) => { e.preventDefault(); ensureAudio(); fireArmy(); };
+  btnArmy.addEventListener('touchstart', summon, { passive: false });
+  btnArmy.addEventListener('click', summon);
 }
 
 // ====================================================================
@@ -565,6 +590,60 @@ function sfxRadio() {
   }
 }
 
+// 万人大军集结：无线电静噪滴答 + 两声哔 + 军号上扬（参考 sfxRadio + sfxAllies 风格）
+function sfxArmyHorn() {
+  if (!audioCtx || !soundOn) return;
+  const t = audioCtx.currentTime;
+  // 无线电静噪
+  const src = audioCtx.createBufferSource();
+  src.buffer = noiseBuffer(0.25);
+  const filt = audioCtx.createBiquadFilter();
+  filt.type = 'bandpass'; filt.frequency.value = 2200; filt.Q.value = 6;
+  const ng = audioCtx.createGain();
+  ng.gain.setValueAtTime(0.18, t);
+  ng.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+  src.connect(filt); filt.connect(ng); ng.connect(masterGain);
+  src.start(t); src.stop(t + 0.25);
+  // 对讲机确认「哔-哔」
+  for (let i = 0; i < 2; i++) {
+    const bp = audioCtx.createOscillator();
+    bp.type = 'square'; bp.frequency.value = 900 + i * 90;
+    const bg = audioCtx.createGain();
+    bg.gain.setValueAtTime(0, t + 0.05 + i * 0.12);
+    bg.gain.linearRampToValueAtTime(0.16, t + 0.07 + i * 0.12);
+    bg.gain.linearRampToValueAtTime(0, t + 0.15 + i * 0.12);
+    bp.connect(bg); bg.connect(masterGain);
+    bp.start(t + 0.05 + i * 0.12); bp.stop(t + 0.18 + i * 0.12);
+  }
+  // 军号上扬（几声上行方波号角）
+  const hs = t + 0.32;
+  [330, 392, 494, 587, 784].forEach((f, i) => {
+    const osc = audioCtx.createOscillator();
+    osc.type = 'sawtooth'; osc.frequency.value = f;
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0, hs + i * 0.11);
+    g.gain.linearRampToValueAtTime(0.2, hs + i * 0.11 + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, hs + i * 0.11 + 0.3);
+    osc.connect(g); g.connect(masterGain);
+    osc.start(hs + i * 0.11); osc.stop(hs + i * 0.11 + 0.32);
+  });
+}
+
+// 大军合奏枪声：很轻的一片高通噪声（音量 ≤ 0.05，每 60 帧最多一次）
+function sfxArmyVolley() {
+  if (!audioCtx || !soundOn) return;
+  const t = audioCtx.currentTime;
+  const src = audioCtx.createBufferSource();
+  src.buffer = noiseBuffer(0.12);
+  const filt = audioCtx.createBiquadFilter();
+  filt.type = 'highpass'; filt.frequency.value = 900;
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(0.05, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+  src.connect(filt); filt.connect(g); g.connect(masterGain);
+  src.start(t); src.stop(t + 0.12);
+}
+
 // 等离子炮发射音：低频充能 + 高频啸叫
 function sfxPlasmaLaunch() {
   if (!audioCtx || !soundOn) return;
@@ -765,6 +844,12 @@ let spawnTimer, transitionTimer, bossIntroTimer;
 let gameOver, started, shake;
 const TOTAL_WAVES = 10;
 
+// ===== 功能A：万人大军（对讲机战略召唤）=====
+const ARMY_CAP = 120;               // 同屏活体枪兵上限（不含 3 盾兵）
+const ARMY_POOL_INIT = 10000;       // 一万大军总兵力
+let armyActive, armyPool, army, armyElitesSpawned;
+let armySpawnTimer, armyVolleyTimer, armyBannerTimer, armyTipTimer, armyTipText;
+
 function reset() {
   player = {
     x: W/2, y: GROUND, vx: 0, vy: 0,
@@ -784,9 +869,14 @@ function reset() {
   spawnTimer = 60; transitionTimer = 0; bossIntroTimer = 0;
   waveState = 'spawning';
   gameOver = false; shake = 0;
+  // 万人大军状态复位
+  armyActive = false; armyPool = ARMY_POOL_INIT; army = []; armyElitesSpawned = false;
+  armySpawnTimer = 0; armyVolleyTimer = 0; armyBannerTimer = 0; armyTipTimer = 0; armyTipText = '';
+  planes.length = 0;   // 顺手修复：planes 是模块级全局但旧 reset() 漏清
   startWave();
   updateHUD();
   updateWeaponHud();
+  updateArmyHud();
   bossBar.style.display = 'none';
 }
 function startWave() {
@@ -2290,6 +2380,295 @@ function drawAllyDrone(a) {
   ctx.restore();
 }
 
+// ====================================================================
+// 功能A：📻 万人大军（对讲机战略召唤）
+// 与现有 allies（3人小队）完全独立并存
+// ====================================================================
+// HUD：计数元素 + R 技能位三态（就绪 / 激活 / 全员阵亡）
+function updateArmyHud() {
+  if (!armyHudEl) return;
+  if (!armyActive) {
+    armyHudEl.textContent = '📻 按R召唤大军';
+    armyHudEl.className = 'ready';
+  } else if (armyPool <= 0 && army.length === 0) {
+    armyHudEl.textContent = '⚔️ 大军 全员阵亡';
+    armyHudEl.className = 'dead';
+  } else {
+    // 计数 = 剩余兵力 + 在场单位数，千分位逗号
+    const total = armyPool + army.length;
+    armyHudEl.textContent = '⚔️ 大军 ' + total.toLocaleString('en-US');
+    armyHudEl.className = 'active';
+  }
+}
+
+// R 触发：一局只能激活一次；激活后持续到 armyPool 耗尽
+function fireArmy() {
+  if (!started || gameOver) return;
+  if (armyActive) {
+    // 再按无效果，弹小提示（画在画布上方 60 帧）
+    armyTipText = (armyPool <= 0 && army.length === 0) ? '弟兄们已全部阵亡…' : '大军已在战场！';
+    armyTipTimer = 60;
+    return;
+  }
+  armyActive = true;
+  armyElitesSpawned = true;
+  spawnArmyElites();       // 立即入场 3 名精英盾兵
+  armySpawnTimer = 0;      // 立刻开始枪兵流式增援
+  armyBannerTimer = 120;   // 顶部大字提示 ~120 帧
+  sfxArmyHorn();
+  updateArmyHud();
+}
+
+// 精英盾兵 ×3（只此 3 人，阵亡不补）
+function spawnArmyElites() {
+  const names = ['盾一', '盾二', '盾三'];
+  for (let i = 0; i < 3; i++) {
+    army.push({
+      kind: 'army_shield', name: names[i],
+      x: player.x + (i - 1) * 55, y: GROUND,
+      hp: 2500, maxHp: 2500,
+      facing: player.facing || 1,
+      walkPhase: Math.random() * Math.PI * 2, hitFlash: 0
+    });
+  }
+}
+
+// 枪兵：从屏幕左右边缘小跑入场
+function spawnArmyGunner(edgeX) {
+  const fromLeft = edgeX < W / 2;
+  army.push({
+    kind: 'army_gunner',
+    x: edgeX, y: GROUND,
+    hp: 40, maxHp: 40,
+    facing: fromLeft ? 1 : -1,
+    walkPhase: Math.random() * Math.PI * 2,
+    fireCD: Math.random() * 48,          // 入场 CD 随机错相，避免万枪齐射同帧
+    muzzle: 0, hitFlash: 0,
+    speed: 1.8 + Math.random() * 0.6,     // 入场/推进速度 1.8~2.4
+    standoff: 80 + Math.random() * 60,    // 各自随机保持距离 80~140，形成散兵线
+    target: null                          // 缓存索敌目标（性能红线：仅开火时刷新）
+  });
+}
+
+function updateArmy() {
+  if (!armyActive) return;
+  if (armyBannerTimer > 0) armyBannerTimer--;
+  if (armyTipTimer > 0) armyTipTimer--;
+  if (armyVolleyTimer > 0) armyVolleyTimer--;
+
+  // 流式增援：每 5 帧从左右边缘各入场 1 人（~24 人/秒），每入场 1 人 armyPool--
+  let gcount = 0;
+  for (const a of army) if (a.kind === 'army_gunner') gcount++;
+  armySpawnTimer--;
+  if (armySpawnTimer <= 0) {
+    armySpawnTimer = 5;
+    if (armyPool > 0 && gcount < ARMY_CAP) { spawnArmyGunner(-20); armyPool--; gcount++; }
+    if (armyPool > 0 && gcount < ARMY_CAP) { spawnArmyGunner(W + 20); armyPool--; gcount++; }
+  }
+
+  let anyFired = false;
+  for (const a of army) {
+    a.hitFlash = Math.max(0, a.hitFlash - 1);
+    if (a.muzzle > 0) a.muzzle--;
+    // 承伤：僵尸接触（沿用盟军规则 |dx|<30 && |dy|<50，每帧 hp -= z.dmg*0.6）
+    for (const z of enemies) {
+      if (Math.abs(z.x - a.x) < 30 && Math.abs(z.y - a.y) < 50) {
+        a.hp -= z.dmg * 0.6;
+        a.hitFlash = 4;
+      }
+    }
+
+    if (a.kind === 'army_shield') {
+      // 盾兵：走向最近敌人当肉盾（只 3 人，每帧索敌开销可忽略）
+      const target = findNearestTarget(a.x, a.y);
+      if (target) {
+        const dir = target.x < a.x ? -1 : 1;
+        a.facing = dir;
+        if (Math.abs(target.x - a.x) > 48) { a.x += dir * 1.2; a.walkPhase += 0.12; }
+      } else {
+        // 无敌人：顶在玩家身前
+        const hx = player.x + player.facing * 40;
+        if (Math.abs(hx - a.x) > 4) { a.x += Math.sign(hx - a.x) * 1.2; a.walkPhase += 0.1; }
+      }
+    } else {
+      // 枪兵
+      a.fireCD--;
+      let target = a.target;
+      if (target && target.hp <= 0) target = a.target = null;   // 缓存目标已死
+      if (a.fireCD <= 0) {
+        // 性能红线：只在 fireCD<=0 时调一次 findNearestTarget
+        target = findNearestTarget(a.x, a.y);
+        a.target = target;
+        if (target) {
+          const gy = a.y - 26;
+          const dxx = target.x - a.x, dyy = (target.y - 30) - gy;
+          const len = Math.hypot(dxx, dyy) || 1;
+          a.facing = dxx > 0 ? 1 : -1;
+          bullets.push({
+            x: a.x + a.facing * 12, y: gy,
+            vx: dxx / len * 14, vy: dyy / len * 14,
+            life: 55, dmg: 6, fromPlayer: true, tracer: 'army'
+          });
+          a.muzzle = 2;
+          anyFired = true;
+          a.fireCD = 48;
+        } else {
+          a.fireCD = 14;   // 无目标，稍后重扫
+        }
+      }
+      // 移动：复用缓存目标位置，绝不每帧独立索敌
+      if (target) {
+        const dir = target.x < a.x ? -1 : 1;
+        a.facing = dir;
+        const dist = Math.abs(target.x - a.x);
+        if (dist > a.standoff + 15) { a.x += dir * a.speed; a.walkPhase += 0.2; }
+        else if (dist < a.standoff - 15) { a.x -= dir * a.speed * 0.7; a.walkPhase += 0.2; }
+      } else {
+        // 无敌人：回到玩家两侧列队小幅巡逻
+        const side = a.x < player.x ? -1 : 1;
+        const homeX = player.x + side * a.standoff;
+        if (Math.abs(homeX - a.x) > 6) { a.x += Math.sign(homeX - a.x) * a.speed * 0.8; a.walkPhase += 0.16; }
+      }
+    }
+  }
+
+  // 合奏枪声：每 60 帧最多 1 次，且需有兵开火（音量已 ≤0.05）
+  if (anyFired && armyVolleyTimer <= 0) {
+    sfxArmyVolley();
+    armyVolleyTimer = 60;
+  }
+
+  // 阵亡：4 个粒子 + 从 army 剔除
+  army = army.filter(a => {
+    if (a.hp <= 0) {
+      for (let i = 0; i < 4; i++) {
+        particles.push({
+          x: a.x, y: a.y - 18,
+          vx: (Math.random() - 0.5) * 4, vy: -Math.random() * 3 - 1,
+          life: 18, color: a.kind === 'army_shield' ? '#c02020' : '#8a8a6a',
+          size: 3, gravity: true
+        });
+      }
+      return false;
+    }
+    return true;
+  });
+
+  updateArmyHud();
+}
+
+function drawArmy() {
+  for (const a of army) {
+    if (a.kind === 'army_shield') {
+      drawArmyShield(a);
+      // 头顶名牌
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(a.name, a.x, a.y - 82);
+      // 小血条（复用盟军血条画法）
+      const bw = 34, bh = 4;
+      ctx.fillStyle = '#000';
+      ctx.fillRect(a.x - bw / 2 - 1, a.y - 78, bw + 2, bh + 2);
+      ctx.fillStyle = '#ff4040';
+      ctx.fillRect(a.x - bw / 2, a.y - 77, bw * Math.max(0, a.hp / a.maxHp), bh);
+    } else {
+      drawArmyGunner(a);
+    }
+  }
+}
+
+// 精英盾兵：塔盾 + 头盔 + 背旗（旗面「暴」字），比枪兵威武高大
+function drawArmyShield(a) {
+  ctx.save();
+  ctx.translate(a.x, a.y);
+  ctx.scale(a.facing, 1);
+  if (a.hitFlash > 0) ctx.filter = 'brightness(1.8)';
+  const sw = Math.sin(a.walkPhase) * 3;
+  // 影
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.beginPath(); ctx.ellipse(0, 2, 20, 5, 0, 0, Math.PI*2); ctx.fill();
+  // 背旗杆 + 酒红旗面
+  ctx.fillStyle = '#7a5a3a';
+  ctx.fillRect(-14, -66, 3, 44);
+  ctx.fillStyle = '#8b1a1a';
+  ctx.fillRect(-31, -66, 20, 20);
+  ctx.fillStyle = '#b83030';
+  ctx.fillRect(-31, -66, 20, 3);
+  // 腿
+  ctx.fillStyle = '#1a2a3a';
+  ctx.fillRect(-9, -24, 7, 24 + sw);
+  ctx.fillRect(3, -24, 7, 24 - sw);
+  // 身体（墨绿重甲）
+  ctx.fillStyle = '#2a5a3a';
+  ctx.fillRect(-14, -48, 28, 26);
+  ctx.fillStyle = '#3a7a4a';
+  ctx.fillRect(-14, -48, 28, 4);
+  // 胸口暴龙徽（金）
+  ctx.fillStyle = '#ffd54a';
+  ctx.fillRect(-4, -40, 8, 8);
+  // 头盔
+  ctx.fillStyle = '#3a3a3a';
+  ctx.fillRect(-10, -60, 20, 14);
+  ctx.fillStyle = '#5a5a5a';
+  ctx.fillRect(-10, -60, 20, 4);
+  // 发光眼
+  ctx.fillStyle = '#00ffaa';
+  ctx.shadowColor = '#00ffaa'; ctx.shadowBlur = 5;
+  ctx.fillRect(-6, -52, 5, 3);
+  ctx.fillRect(2, -52, 5, 3);
+  ctx.shadowBlur = 0;
+  // 塔盾
+  ctx.fillStyle = '#4a5a7a';
+  ctx.fillRect(14, -56, 11, 52);
+  ctx.fillStyle = '#6a7a9a';
+  ctx.fillRect(14, -56, 11, 4);
+  ctx.fillRect(14, -8, 11, 4);
+  ctx.fillStyle = '#ffd54a';
+  ctx.beginPath(); ctx.arc(19, -30, 4, 0, Math.PI*2); ctx.fill();
+  ctx.filter = 'none';
+  ctx.restore();
+  // 旗面「暴」字（屏幕空间绘制，避免随镜像翻转）
+  ctx.fillStyle = '#ffd54a';
+  ctx.font = 'bold 13px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('暴', a.x + a.facing * (-21), a.y - 50);
+}
+
+// 枪兵：小个子钢盔步枪兵，≤15 canvas 操作/人（性能红线）
+function drawArmyGunner(a) {
+  ctx.save();
+  ctx.translate(a.x, a.y);
+  ctx.scale(a.facing, 1);
+  if (a.hitFlash > 0) ctx.filter = 'brightness(1.9)';
+  const sw = Math.sin(a.walkPhase) * 2.6;
+  // 腿（2 帧走路摆腿）
+  ctx.fillStyle = '#33331f';
+  ctx.fillRect(-4, -12, 3, 12 + sw);
+  ctx.fillRect(1, -12, 3, 12 - sw);
+  // 身体（迷彩绿）
+  ctx.fillStyle = '#5a6a34';
+  ctx.fillRect(-5, -27, 10, 15);
+  // 头盔
+  ctx.fillStyle = '#4a5a2a';
+  ctx.fillRect(-4, -34, 8, 7);
+  // 脸
+  ctx.fillStyle = '#c8a878';
+  ctx.fillRect(-3, -29, 6, 3);
+  // 步枪
+  ctx.fillStyle = '#222';
+  ctx.fillRect(2, -24, 12, 2);
+  // 枪口闪光（开火 1~2 帧）
+  if (a.muzzle > 0) {
+    ctx.fillStyle = '#ffe080';
+    ctx.shadowColor = '#ff8c00'; ctx.shadowBlur = 6;
+    ctx.fillRect(13, -25, 5, 3);
+    ctx.shadowBlur = 0;
+  }
+  ctx.filter = 'none';
+  ctx.restore();
+}
+
 function fireDrone() {
   player.drones = player.drones || [];
   if (player.drones.length >= 4) return; // 不重复
@@ -3624,10 +4003,18 @@ function updateBullets() {
 }
 function drawBullets() {
   bullets.forEach(b => {
-    ctx.fillStyle = '#ffd54a';
-    ctx.shadowColor = '#ff8c00'; ctx.shadowBlur = 8;
-    ctx.fillRect(b.x - 6, b.y - 1, 12, 3);
-    ctx.shadowBlur = 0;
+    if (b.tracer === 'army') {
+      // 大军枪兵：细橙色曳光弹，与玩家金色子弹区分
+      ctx.fillStyle = '#ff8c3c';
+      ctx.shadowColor = '#ff6000'; ctx.shadowBlur = 5;
+      ctx.fillRect(b.x - 4, b.y - 0.5, 8, 2);
+      ctx.shadowBlur = 0;
+    } else {
+      ctx.fillStyle = '#ffd54a';
+      ctx.shadowColor = '#ff8c00'; ctx.shadowBlur = 8;
+      ctx.fillRect(b.x - 6, b.y - 1, 12, 3);
+      ctx.shadowBlur = 0;
+    }
   });
 }
 
@@ -3747,37 +4134,39 @@ function updateWave() {
   }
 }
 
-function loop() {
-  if (started && !gameOver) {
-    updatePlayer();
-    updateBullets();
-    // 空袭队列：到时释放追踪导弹
-    for (let i = airstrikeQueue.length - 1; i >= 0; i--) {
-      airstrikeQueue[i].delay--;
-      if (airstrikeQueue[i].delay <= 0) {
-        spawnAirstrike(airstrikeQueue[i].target);
-        airstrikeQueue.splice(i, 1);
-      }
+// 一帧的全部逻辑更新（固定步长，60Hz）
+function updateWorld() {
+  updatePlayer();
+  updateBullets();
+  // 空袭队列：到时释放追踪导弹
+  for (let i = airstrikeQueue.length - 1; i >= 0; i--) {
+    airstrikeQueue[i].delay--;
+    if (airstrikeQueue[i].delay <= 0) {
+      spawnAirstrike(airstrikeQueue[i].target);
+      airstrikeQueue.splice(i, 1);
     }
-    // 陨石队列：到时召唤陨石
-    for (let i = meteorQueue.length - 1; i >= 0; i--) {
-      meteorQueue[i].delay--;
-      if (meteorQueue[i].delay <= 0) {
-        spawnMeteor(meteorQueue[i].x);
-        meteorQueue.splice(i, 1);
-      }
-    }
-    updateProjectiles();
-    updateDrones();
-    updateAllies();
-    updatePlanes();
-    updateEnemies();
-    updateBoss();
-    updateParticles();
-    updateSupplies();
-    updateWave();
   }
+  // 陨石队列：到时召唤陨石
+  for (let i = meteorQueue.length - 1; i >= 0; i--) {
+    meteorQueue[i].delay--;
+    if (meteorQueue[i].delay <= 0) {
+      spawnMeteor(meteorQueue[i].x);
+      meteorQueue.splice(i, 1);
+    }
+  }
+  updateProjectiles();
+  updateDrones();
+  updateAllies();
+  updateArmy();
+  updatePlanes();
+  updateEnemies();
+  updateBoss();
+  updateParticles();
+  updateSupplies();
+  updateWave();
+}
 
+function render() {
   ctx.save();
   if (shake > 0) {
     ctx.translate((Math.random()-0.5)*shake*2, (Math.random()-0.5)*shake*2);
@@ -3790,6 +4179,7 @@ function loop() {
   if (started || gameOver) {
     enemies.forEach(drawZombie);
     drawBoss();
+    drawArmy();          // 士兵在主角身后一层
     drawPlayer();
     drawDrones();
     drawAllies();
@@ -3815,14 +4205,68 @@ function loop() {
     ctx.textAlign = 'center';
     ctx.fillText(wave >= TOTAL_WAVES ? '通关在即！' : `第 ${wave+1} 波 来袭！`, W/2, H/2);
   }
+  // 万人大军：集结大字提示
+  if (armyBannerTimer > 0 && started) {
+    ctx.fillStyle = `rgba(255,140,60,${Math.min(1, armyBannerTimer/40)})`;
+    ctx.font = 'bold 34px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('📻 一万大军听令，全军出击！！', W/2, 120);
+  }
+  // 万人大军：再按 R 的小提示（画在画布上方）
+  if (armyTipTimer > 0 && started) {
+    ctx.fillStyle = `rgba(255,220,120,${Math.min(1, armyTipTimer/30)})`;
+    ctx.font = 'bold 22px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(armyTipText, W/2, 90);
+  }
   ctx.restore();
+}
 
+// ── 固定步长调度 ─────────────────────────────────────────────
+// 逻辑用「时间累加器」按 60Hz 固定步进：真实浏览器无论刷新率都同速；
+// 且在 requestAnimationFrame 被扼制的环境（如无头虚拟时间）下，setInterval
+// 兜底驱动仍能推进模拟。累加器保证两条驱动路径不会双倍步进。
+const SIM_STEP = 1000 / 60;
+let simAccum = 0, simPrev = null;
+function stepSim() {
+  const now = performance.now();
+  if (simPrev === null) simPrev = now;
+  let dt = now - simPrev;
+  simPrev = now;
+  if (dt < 0) dt = 0;
+  if (dt > 250) dt = 250;   // 防螺旋：单次最多补 ~15 步（切后台回来时）
+  simAccum += dt;
+  let guard = 0;
+  while (simAccum >= SIM_STEP && guard < 600) {
+    if (started && !gameOver) { window.__frames = (window.__frames || 0) + 1; updateWorld(); }
+    simAccum -= SIM_STEP;
+    guard++;
+  }
   if (keys['r'] && !started) startGame();
+}
 
+function loop() {
+  stepSim();
+  render();
   requestAnimationFrame(loop);
 }
 
+// 调试钩子（冒烟测试依赖）：ship/piloting 等尚未实现的字段用 typeof 兜底，绝不抛错
+window.__debug = () => ({
+  zombies: enemies.length,
+  armyAlive: army.length,
+  armyPool: armyPool,
+  piloting: (typeof player !== 'undefined' && player) ? !!player.piloting : false,
+  ship: (typeof ship !== 'undefined' && ship) ? true : false,
+  shipHp: (typeof ship !== 'undefined' && ship) ? ship.hp : null,
+  bossHp: boss ? boss.hp : null,
+  playerHp: (typeof player !== 'undefined' && player) ? player.hp : null,
+  bullets: bullets.length,
+  wave: wave
+});
+
 reset();
+setInterval(stepSim, 16);   // 兜底驱动：rAF 被扼制/后台时仍推进模拟
 loop();
 </script>
 </body>
