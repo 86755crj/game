@@ -1000,6 +1000,7 @@ function startGame() {
 }
 function endGame(win) {
   gameOver = true; started = false;
+  keys['r'] = false;   // 清残留按下态：死亡帧若 R 仍按住，会跳过结算画面直接重开
   bossBar.style.display = 'none';
   stopFireBreathSound();
   stopLaserSound();
@@ -2553,6 +2554,7 @@ function spawnArmyElites() {
       walkPhase: Math.random() * Math.PI * 2, hitFlash: 0
     });
   }
+  armyPool -= 3;   // 3 名盾兵计入一万总兵力：3 + 9997 枪兵 = 10000，HUD 不超标
 }
 
 // 枪兵：从屏幕左右边缘小跑入场
@@ -2663,7 +2665,9 @@ function updateArmy() {
   // 阵亡：4 个粒子 + 从 army 剔除
   army = army.filter(a => {
     if (a.hp <= 0) {
-      for (let i = 0; i < 4; i++) {
+      // 合并爆发：粒子池越满每兵粒子越少，成建制阵亡不冲爆粒子池
+      const per = particles.length > 550 ? 1 : (particles.length > 350 ? 2 : 4);
+      for (let i = 0; i < per; i++) {
         particles.push({
           x: a.x, y: a.y - 18,
           vx: (Math.random() - 0.5) * 4, vy: -Math.random() * 3 - 1,
@@ -2782,9 +2786,7 @@ function drawArmyGunner(a) {
   // 枪口闪光（开火 1~2 帧）
   if (a.muzzle > 0) {
     ctx.fillStyle = '#ffe080';
-    ctx.shadowColor = '#ff8c00'; ctx.shadowBlur = 6;
     ctx.fillRect(13, -25, 5, 3);
-    ctx.shadowBlur = 0;
   }
   // 命中高亮：叠一层半透明白（廉价路径）替代昂贵的 ctx.filter='brightness'。
   // 枪兵最多 120 名，近战/践踏时同帧大量点亮，逐兵 filter 会开销爆炸（性能红线）。
@@ -2806,7 +2808,7 @@ function updateShipHud() {
   if (player && player.piloting) {
     shipHudEl.textContent = '🚀 驾驶中';
     shipHudEl.className = 'piloting';
-  } else if (ship) {
+  } else if (ship && ship.state !== 'ejecting') {
     shipHudEl.textContent = '🚀 降临中';
     shipHudEl.className = 'ready';
   } else if (shipCD > 0) {
@@ -4306,7 +4308,8 @@ function updateBoss() {
       }
     } else {
       boss.lavaCD--;
-      if (boss.lavaCD <= 0) { boss.lavaBurst = 3; boss.lavaBurstTimer = 0; boss.lavaCD = 240; }
+      if (boss.lavaCD <= 0) { boss.lavaBurst = 3; boss.lavaBurstTimer = 0; boss.lavaCD = 208; }
+      // 208 = 240 - 三连发窗口 32 帧：burst 期间 lavaCD 冻结，208 使首弹间隔恰为规格的 240 帧
     }
   }
 
@@ -4643,11 +4646,10 @@ function updateBullets() {
 function drawBullets() {
   bullets.forEach(b => {
     if (b.tracer === 'army') {
-      // 大军枪兵：细橙色曳光弹，与玩家金色子弹区分
+      // 大军枪兵：细橙色曳光弹，与玩家金色子弹区分。
+      // 稳态同屏 ~137 发，不开 shadowBlur（发光只留给数量少的玩家/飞船弹）
       ctx.fillStyle = '#ff8c3c';
-      ctx.shadowColor = '#ff6000'; ctx.shadowBlur = 5;
       ctx.fillRect(b.x - 4, b.y - 0.5, 8, 2);
-      ctx.shadowBlur = 0;
     } else if (b.tracer === 'ship') {
       // 飞船双管激光：蓝白光弹
       ctx.fillStyle = '#aef0ff';
@@ -4676,6 +4678,9 @@ function updateParticles() {
     p.life--;
   });
   particles = particles.filter(p => p.life > 0 && (p.shockwave || p.size > 0.3));
+  // 硬上限：践踏/弹幕成建制清兵时单帧可灌入 400+ 粒子（实测峰值 746），
+  // 超限丢弃最旧的，保低端设备帧率
+  if (particles.length > 700) particles.splice(0, particles.length - 700);
 }
 function drawParticles() {
   particles.forEach(p => {
