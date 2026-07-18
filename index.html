@@ -135,6 +135,19 @@
     box-shadow: 0 0 8px rgba(120,200,255,0.6);
   }
   #shipHud.cooldown { color: #888; border-color: #555; }
+  /* 🛡️ 贴身盾卫 HUD（F 技能位三态：就绪 / 冷却 / 护驾中） */
+  #guardHud {
+    position: absolute; top: 108px; left: 10px;
+    background: rgba(0,0,0,0.6); border: 1px solid #4ac088;
+    border-radius: 6px; padding: 4px 10px;
+    color: #7fe0a8; font-size: 14px; pointer-events: none;
+    font-weight: bold; text-shadow: 1px 1px 2px black;
+  }
+  #guardHud.active {
+    color: #aef0c8; border-color: #aef0c8;
+    box-shadow: 0 0 8px rgba(120,240,180,0.6);
+  }
+  #guardHud.cooldown { color: #888; border-color: #555; }
   #bossBar {
     position: absolute; top: 50px; left: 50%;
     transform: translateX(-50%); width: 480px; display: none;
@@ -212,6 +225,7 @@
     </div>
     <div id="armyHud" class="ready">📻 按R召唤大军</div>
     <div id="shipHud" class="ready">🚀 按E召唤飞船</div>
+    <div id="guardHud" class="ready">🛡️ 按F召唤盾卫</div>
     <button id="soundToggle" onclick="toggleSound()">🔊 音效</button>
     <div id="bossBar">
       <div class="label" id="bossName">B O S S</div>
@@ -226,6 +240,7 @@
         <button class="tbtn" data-key=" ">⬆</button>
         <button class="tbtn" id="btnArmy">📻</button>
         <button class="tbtn" id="btnShip">🚀</button>
+        <button class="tbtn" id="btnGuard">🛡️</button>
         <button class="tbtn weapon" id="btnWeapon">切武器</button>
         <button class="tbtn fire" data-key="j">🔥</button>
       </div>
@@ -246,6 +261,7 @@
     <span><span class="key">M</span> 静音</span>
     <span><span class="key">R</span> 召唤大军 / 重开</span>
     <span><span class="key">E</span> 召唤飞船 / 跳伞</span>
+    <span><span class="key">F</span> 召唤盾卫</span>
   </div>
 
 <script>
@@ -264,6 +280,7 @@ const bossHpEl = document.getElementById('bossHp');
 const bossNameEl = document.getElementById('bossName');
 const armyHudEl = document.getElementById('armyHud');
 const shipHudEl = document.getElementById('shipHud');
+const guardHudEl = document.getElementById('guardHud');
 
 const WEAPONS = ['gatling', 'fire', 'grenade', 'missile', 'laser', 'plasma', 'radio', 'meteor', 'sticky', 'drone', 'airforce', 'allies'];
 const WEAPON_INFO = {
@@ -304,6 +321,8 @@ window.addEventListener('keydown', e => {
   if (k === 'r' && !keys[k] && started && !gameOver) fireArmy();
   // E = 召唤飞船 / 驾驶中再按跳伞（keydown 边沿直触，不占武器槽）
   if (k === 'e' && !keys[k] && started && !gameOver) fireShip();
+  // F = 召唤贴身盾卫（keydown 边沿直触，不占武器槽）
+  if (k === 'f' && !keys[k] && started && !gameOver) fireGuard();
   keys[k] = true;
 });
 window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
@@ -345,6 +364,13 @@ if (btnShip) {
   const summonShipBtn = (e) => { e.preventDefault(); ensureAudio(); fireShip(); };
   btnShip.addEventListener('touchstart', summonShipBtn, { passive: false });
   btnShip.addEventListener('click', summonShipBtn);
+}
+// 触屏「🛡️ 盾卫」按钮：直触召唤（不走 keys 状态表）
+const btnGuard = document.getElementById('btnGuard');
+if (btnGuard) {
+  const summonGuardBtn = (e) => { e.preventDefault(); ensureAudio(); fireGuard(); };
+  btnGuard.addEventListener('touchstart', summonGuardBtn, { passive: false });
+  btnGuard.addEventListener('click', summonGuardBtn);
 }
 
 // ====================================================================
@@ -670,6 +696,88 @@ function sfxArmyVolley() {
   src.start(t); src.stop(t + 0.12);
 }
 
+// 🛡️ 盾卫召唤：金属铠甲铿锵 + 短号（参考 sfxArmyHorn 风格但更轻更短）
+function sfxGuardSummon() {
+  if (!audioCtx || !soundOn) return;
+  const t = audioCtx.currentTime;
+  // 金属铠甲铿锵（两下短促金属噪声）
+  for (let i = 0; i < 2; i++) {
+    const src = audioCtx.createBufferSource();
+    src.buffer = noiseBuffer(0.08);
+    const filt = audioCtx.createBiquadFilter();
+    filt.type = 'bandpass'; filt.frequency.value = 2600 + i * 500; filt.Q.value = 8;
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.16, t + i * 0.09);
+    g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.09 + 0.1);
+    src.connect(filt); filt.connect(g); g.connect(masterGain);
+    src.start(t + i * 0.09); src.stop(t + i * 0.09 + 0.1);
+  }
+  // 短号（两声上行方波，比集结号角更轻更短）
+  const hs = t + 0.16;
+  [392, 523].forEach((f, i) => {
+    const osc = audioCtx.createOscillator();
+    osc.type = 'square'; osc.frequency.value = f;
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0, hs + i * 0.1);
+    g.gain.linearRampToValueAtTime(0.14, hs + i * 0.1 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, hs + i * 0.1 + 0.18);
+    osc.connect(g); g.connect(masterGain);
+    osc.start(hs + i * 0.1); osc.stop(hs + i * 0.1 + 0.2);
+  });
+}
+
+// 🛡️ 盾卫格挡：短促金属「铿」（节流由调用方 blockSfxCD 控制，每 6 帧最多 1 次）
+function sfxGuardBlock() {
+  if (!audioCtx || !soundOn) return;
+  const t = audioCtx.currentTime;
+  // 金属音：高频方波快速下滑
+  const osc = audioCtx.createOscillator();
+  osc.type = 'square';
+  osc.frequency.setValueAtTime(1800, t);
+  osc.frequency.exponentialRampToValueAtTime(700, t + 0.06);
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(0.14, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+  osc.connect(g); g.connect(masterGain);
+  osc.start(t); osc.stop(t + 0.1);
+  // 叠一层高通噪声「哧」增加金属感
+  const src = audioCtx.createBufferSource();
+  src.buffer = noiseBuffer(0.05);
+  const filt = audioCtx.createBiquadFilter();
+  filt.type = 'bandpass'; filt.frequency.value = 3200; filt.Q.value = 10;
+  const ng = audioCtx.createGain();
+  ng.gain.setValueAtTime(0.1, t);
+  ng.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+  src.connect(filt); filt.connect(ng); ng.connect(masterGain);
+  src.start(t); src.stop(t + 0.05);
+}
+
+// 🔫 机枪兵扫射：5 连短促哒哒声（参考 sfxGatling 更低哑；节流由 mgBurstSfxCD 控制，全场每 20 帧最多 1 次）
+function sfxMgBurst() {
+  if (!audioCtx || !soundOn) return;
+  const t = audioCtx.currentTime;
+  for (let i = 0; i < 5; i++) {
+    const tt = t + i * 0.05;
+    const src = audioCtx.createBufferSource();
+    src.buffer = noiseBuffer(0.04);
+    const filt = audioCtx.createBiquadFilter();
+    filt.type = 'bandpass'; filt.frequency.value = 700; filt.Q.value = 3;   // 比加特林更低哑
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.16, tt);
+    g.gain.exponentialRampToValueAtTime(0.001, tt + 0.04);
+    src.connect(filt); filt.connect(g); g.connect(masterGain);
+    src.start(tt); src.stop(tt + 0.04);
+    const osc = audioCtx.createOscillator();
+    osc.type = 'square'; osc.frequency.setValueAtTime(70, tt);
+    osc.frequency.exponentialRampToValueAtTime(45, tt + 0.03);
+    const og = audioCtx.createGain();
+    og.gain.setValueAtTime(0.1, tt);
+    og.gain.exponentialRampToValueAtTime(0.001, tt + 0.04);
+    osc.connect(og); og.connect(masterGain);
+    osc.start(tt); osc.stop(tt + 0.04);
+  }
+}
+
 // 飞船召唤：低鸣上扫 + 反重力嗡嗡（参考 sfxAirforce 风格）
 function sfxShipSummon() {
   if (!audioCtx || !soundOn) return;
@@ -945,6 +1053,10 @@ let armySpawnTimer, armyVolleyTimer, armyBannerTimer, armyTipTimer, armyTipText;
 
 // ===== 功能B：🚀 可驾驶飞船（召唤登船亲自开）=====
 let ship, shipCD, shipBannerTimer;
+// 🛡️ 贴身盾卫状态（进 reset）：对象/冷却帧/累计格挡数/画布顶提示
+let guard, guardCD, guardBlocks, guardTipTimer, guardTipText;
+// 🔫 机枪兵僵尸：sfxMgBurst 全场节流计时器（每 20 帧最多 1 次）
+let mgBurstSfxCD = 0;
 
 // ===== 功能C：敌方强化 · 岩浆弹幕独立弹池（别混进 projectiles）=====
 let enemyShots = [];
@@ -976,6 +1088,9 @@ function reset() {
   planes.length = 0;   // 顺手修复：planes 是模块级全局但旧 reset() 漏清
   // 飞船状态复位
   ship = null; shipCD = 0; shipBannerTimer = 0;
+  // 🛡️ 盾卫状态复位：开局 guardCD=0（就绪）
+  guard = null; guardCD = 0; guardBlocks = 0; guardTipTimer = 0; guardTipText = '';
+  mgBurstSfxCD = 0;
   // 敌方强化状态复位：岩浆弹池清空
   enemyShots = [];
   startWave();
@@ -983,6 +1098,7 @@ function reset() {
   updateWeaponHud();
   updateArmyHud();
   updateShipHud();
+  updateGuardHud();
   bossBar.style.display = 'none';
 }
 function startWave() {
@@ -2798,6 +2914,177 @@ function drawArmyGunner(a) {
 }
 
 // ====================================================================
+// 🛡️ 贴身盾卫（按 F 召唤）
+// 站在玩家身前一侧，用塔盾格挡机枪兵僵尸的机枪弹（专克 mgunner）。
+// 岩浆弹从头顶抛物线落下，盾防不了炮 → 设计上不可格挡（见 updateEnemyShots）。
+// ====================================================================
+// HUD：F 技能位三态（护驾中 / 冷却 / 就绪）
+// 状态判定顺序：先判在场（guard 非空）再判冷却，避免「离场期间显示就绪」类 bug
+function updateGuardHud() {
+  if (!guardHudEl) return;
+  if (guard) {
+    guardHudEl.textContent = '🛡️ 护驾中';
+    guardHudEl.className = 'active';
+  } else if (guardCD > 0) {
+    guardHudEl.textContent = '🛡️ 冷却 ' + Math.ceil(guardCD / 60) + 's';
+    guardHudEl.className = 'cooldown';
+  } else {
+    guardHudEl.textContent = '🛡️ 按F召唤盾卫';
+    guardHudEl.className = 'ready';
+  }
+}
+
+// F 触发：冷却好且无盾卫 → 召唤；盾卫存活时再按 → 提示
+function fireGuard() {
+  if (!started || gameOver) return;
+  if (guard) {
+    guardTipText = '盾卫已在身边！';
+    guardTipTimer = 60;
+    return;
+  }
+  if (guardCD > 0) return;   // 冷却中：忽略（HUD 已显示秒数）
+  summonGuard();
+}
+
+// 从屏幕边缘跑步入场（选离玩家较近的一侧边缘，~30 帧到位）
+function summonGuard() {
+  const fromLeft = player.x < W / 2;
+  guard = {
+    state: 'arriving',
+    x: fromLeft ? -20 : W + 20, y: GROUND,
+    hp: 800, maxHp: 800,
+    facing: fromLeft ? 1 : -1,
+    walkPhase: Math.random() * Math.PI * 2,
+    blockFlash: 0, hitFlash: 0, blockSfxCD: 0
+  };
+  sfxGuardSummon();
+  updateGuardHud();
+}
+
+// 阵亡：盾牌碎裂特效（8~10 银色粒子）+ 提示，冷却 2700 帧(45s)
+function killGuard() {
+  if (!guard) return;
+  const g = guard;
+  const n = 8 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < n; i++) {
+    const ang = Math.random() * Math.PI * 2, sp = 2 + Math.random() * 4;
+    particles.push({
+      x: g.x + g.facing * 16, y: g.y - 28,
+      vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 1,
+      life: 24 + Math.random() * 12,
+      color: ['#c8d0dc', '#e8eef6', '#8a94a4', '#fff'][i % 4],
+      size: 3 + Math.random() * 2, gravity: true, shrink: true
+    });
+  }
+  guardTipText = '盾卫倒下了！';
+  guardTipTimer = 90;
+  guard = null;
+  guardCD = 2700;
+  updateGuardHud();
+}
+
+// 挂在 updateArmy() 之后
+function updateGuard() {
+  if (guardTipTimer > 0) guardTipTimer--;
+  if (!guard) { if (guardCD > 0) guardCD--; updateGuardHud(); return; }
+  const g = guard;
+  if (g.blockFlash > 0) g.blockFlash--;
+  if (g.hitFlash > 0) g.hitFlash--;
+  if (g.blockSfxCD > 0) g.blockSfxCD--;
+
+  // 目标站位：玩家与最近敌人连线上、距玩家 38px 的一侧；无敌人时站 player.x+facing*38
+  const target = findNearestTarget(player.x, player.y);
+  let tx;
+  if (target) {
+    const dx = target.x - player.x, dy = target.y - player.y;
+    const len = Math.hypot(dx, dy) || 1;
+    tx = player.x + dx / len * 38;
+    g.facing = dx >= 0 ? 1 : -1;
+  } else {
+    tx = player.x + (player.facing || 1) * 38;
+    g.facing = player.facing || 1;
+  }
+
+  if (g.state === 'arriving') {
+    // 跑步入场：高速逼近目标位，~30 帧到位
+    const d = tx - g.x;
+    g.x += Math.max(-18, Math.min(18, d));
+    g.walkPhase += 0.3;
+    if (Math.abs(d) < 8) g.state = 'active';
+  } else {
+    // lerp 追随（速度上限 5，跟得上玩家跑动）
+    const d = tx - g.x;
+    const step = Math.max(-5, Math.min(5, d * 0.5));
+    g.x += step;
+    if (Math.abs(step) > 0.4) g.walkPhase += 0.2;
+  }
+
+  // 承伤：僵尸接触每帧 -z.dmg*0.6（与地面友军一致）
+  for (const z of enemies) {
+    if (Math.abs(z.x - g.x) < 30 && Math.abs(z.y - g.y) < 50) {
+      g.hp -= z.dmg * 0.6;
+      g.hitFlash = 4;
+    }
+  }
+
+  if (g.hp <= 0) { killGuard(); return; }
+  updateGuardHud();
+}
+
+// 挂在 drawPlayer() 之后（盾卫在主角身前一层）。预算 ≤25 canvas 操作，禁 shadowBlur/filter
+function drawGuard() {
+  if (!guard) return;
+  const g = guard;
+  ctx.save();
+  ctx.translate(g.x, g.y);
+  ctx.scale(g.facing, 1);
+  const sw = Math.sin(g.walkPhase) * 3;   // 2 帧摆腿
+  // 影
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.beginPath(); ctx.ellipse(0, 2, 17, 5, 0, 0, Math.PI * 2); ctx.fill();
+  // 腿
+  ctx.fillStyle = '#2a2a3a';
+  ctx.fillRect(-8, -20, 6, 20 + sw);
+  ctx.fillRect(2, -20, 6, 20 - sw);
+  // 身体（墨绿重甲，比枪兵高大 ~0.8 倍玩家高）
+  ctx.fillStyle = '#2a5a3a';
+  ctx.fillRect(-11, -44, 22, 26);
+  ctx.fillStyle = '#3a7a4a';
+  ctx.fillRect(-11, -44, 22, 4);
+  // 头盔
+  ctx.fillStyle = '#4a4a52';
+  ctx.fillRect(-9, -56, 18, 13);
+  ctx.fillStyle = '#6a6a72';
+  ctx.fillRect(-9, -56, 18, 3);
+  // 红缨
+  ctx.fillStyle = '#c02020';
+  ctx.fillRect(-2, -64, 4, 9);
+  // 发光绿眼（呼应主角）
+  ctx.fillStyle = '#00ffaa';
+  ctx.fillRect(-5, -48, 4, 2);
+  ctx.fillRect(2, -48, 4, 2);
+  // 银亮塔盾（面向敌人一侧 = +x）；格挡时盾面亮白 1 帧
+  ctx.fillStyle = g.blockFlash > 0 ? '#ffffff' : '#c8d0dc';
+  ctx.fillRect(11, -50, 13, 48);
+  ctx.fillStyle = g.blockFlash > 0 ? '#ffffff' : '#e8eef6';
+  ctx.fillRect(11, -50, 13, 4);
+  ctx.fillStyle = '#8a94a4';
+  ctx.fillRect(11, -6, 13, 4);
+  // 盾面绿色小恐龙徽记
+  ctx.fillStyle = '#3aa050';
+  ctx.fillRect(15, -30, 6, 6);
+  ctx.fillRect(19, -32, 3, 3);
+  ctx.fillRect(15, -24, 2, 3);
+  ctx.restore();
+  // 头顶小血条（复用盟军血条画法，屏幕空间绘制）
+  const bw = 30, bh = 4;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(g.x - bw / 2 - 1, g.y - 72, bw + 2, bh + 2);
+  ctx.fillStyle = '#40c060';
+  ctx.fillRect(g.x - bw / 2, g.y - 71, bw * Math.max(0, g.hp / g.maxHp), bh);
+}
+
+// ====================================================================
 // 功能B：🚀 可驾驶飞船（召唤登船亲自开）
 // 状态机 arriving → landing → piloted →（ejecting 离场 / 爆毁）
 // 采用坐标同步方案：piloting 时每帧 player.x=ship.x, player.y=ship.y，
@@ -3657,29 +3944,23 @@ function drawProjectiles() {
 // ====================================================================
 // 普通僵尸
 // ====================================================================
-function spawnZombie() {
-  const fromLeft = Math.random() < 0.5;
-  // 五种兵种
-  // §4.1 敌方强化：僵尸 6 种 hp ×1.5、dmg ×1.4（每帧结算，倍率上限就是这个，别再加！）
-  const T = {
-    normal: { kind: 'normal', hp: 82.5, speed: 0.6,  color: '#7aa040', dmg: 0.56, score: 1 },
-    shield: { kind: 'shield', hp: 480,  speed: 0.35, color: '#5a8030', dmg: 0.7,  score: 3 },
-    sword:  { kind: 'sword',  hp: 135,  speed: 1.0,  color: '#a08040', dmg: 1.26, score: 2 },
-    mech:   { kind: 'mech',   hp: 780,  speed: 0.32, color: '#7a8a90', dmg: 1.82, score: 5 },
-    runner: { kind: 'runner', hp: 75,   speed: 2.2,  color: '#dd0000', dmg: 0.98, score: 3 },
-    cyborg: { kind: 'cyborg', hp: 750,  speed: 0.75, color: '#9aa0a8', dmg: 1.4,  score: 4 }
-  };
-  // 按波次决定可生成的兵种池（降低厚血兵种密度：shield/mech/cyborg 各占一格）
-  let pool;
-  if (wave === 1)      pool = [T.normal, T.normal, T.normal, T.normal, T.runner, T.runner, T.shield];
-  else if (wave === 2) pool = [T.normal, T.normal, T.normal, T.sword, T.sword, T.runner, T.runner, T.shield, T.cyborg];
-  else if (wave === 3) pool = [T.normal, T.normal, T.sword, T.sword, T.runner, T.runner, T.shield, T.cyborg, T.mech];
-  else if (wave === 4) pool = [T.normal, T.sword, T.sword, T.sword, T.runner, T.runner, T.shield, T.cyborg, T.mech];
-  else                 pool = [T.normal, T.sword, T.sword, T.runner, T.runner, T.runner, T.shield, T.cyborg, T.mech];
-  const t = pool[Math.floor(Math.random() * pool.length)];
+// 僵尸兵种表（模块级 const，spawnZombie 与 __spawn 共用）
+// §4.1 敌方强化：僵尸 6 种 hp ×1.5、dmg ×1.4（每帧结算，倍率上限就是这个，别再加！）
+// §2.1 机枪兵僵尸 mgunner：终值 hp330/speed0.5/近战dmg0.7/score4，暗军绿；第 4 波起出场
+const ZTYPES = {
+  normal:  { kind: 'normal',  hp: 82.5, speed: 0.6,  color: '#7aa040', dmg: 0.56, score: 1 },
+  shield:  { kind: 'shield',  hp: 480,  speed: 0.35, color: '#5a8030', dmg: 0.7,  score: 3 },
+  sword:   { kind: 'sword',   hp: 135,  speed: 1.0,  color: '#a08040', dmg: 1.26, score: 2 },
+  mech:    { kind: 'mech',    hp: 780,  speed: 0.32, color: '#7a8a90', dmg: 1.82, score: 5 },
+  runner:  { kind: 'runner',  hp: 75,   speed: 2.2,  color: '#dd0000', dmg: 0.98, score: 3 },
+  cyborg:  { kind: 'cyborg',  hp: 750,  speed: 0.75, color: '#9aa0a8', dmg: 1.4,  score: 4 },
+  mgunner: { kind: 'mgunner', hp: 330,  speed: 0.5,  color: '#3f5f28', dmg: 0.7,  score: 4 }
+};
+
+// 统一构造一只僵尸入场（x 为入场坐标）；新老僵尸统一带 kind 字段
+function makeZombie(t, x) {
   enemies.push({
-    x: fromLeft ? -30 : W+30,
-    y: GROUND, vy: 0, vx: 0,
+    x, y: GROUND, vy: 0, vx: 0,
     ...t, maxHp: t.hp,
     walkPhase: Math.random()*Math.PI*2,
     headPhase: Math.random()*Math.PI*2,
@@ -3689,6 +3970,21 @@ function spawnZombie() {
     morphTimer: Math.floor(Math.random() * 500),
     hitFlash: 0
   });
+}
+
+function spawnZombie() {
+  const fromLeft = Math.random() < 0.5;
+  const T = ZTYPES;
+  // 按波次决定可生成的兵种池（降低厚血兵种密度：shield/mech/cyborg 各占一格）
+  // §2.1 机枪兵：第 4 波 pool 加 1 个；第 5 波起通用 pool 加 2 个
+  let pool;
+  if (wave === 1)      pool = [T.normal, T.normal, T.normal, T.normal, T.runner, T.runner, T.shield];
+  else if (wave === 2) pool = [T.normal, T.normal, T.normal, T.sword, T.sword, T.runner, T.runner, T.shield, T.cyborg];
+  else if (wave === 3) pool = [T.normal, T.normal, T.sword, T.sword, T.runner, T.runner, T.shield, T.cyborg, T.mech];
+  else if (wave === 4) pool = [T.normal, T.sword, T.sword, T.sword, T.runner, T.runner, T.shield, T.cyborg, T.mech, T.mgunner];
+  else                 pool = [T.normal, T.sword, T.sword, T.runner, T.runner, T.runner, T.shield, T.cyborg, T.mech, T.mgunner, T.mgunner];
+  const t = pool[Math.floor(Math.random() * pool.length)];
+  makeZombie(t, fromLeft ? -30 : W+30);
 }
 
 function drawZombie(z) {
@@ -4135,14 +4431,105 @@ function drawZombieGear(z) {
     ctx.fillRect(-2, -45, 6, 3);
     ctx.shadowBlur = 0;
     ctx.restore();
+  } else if (z.kind === 'mgunner') {
+    // 🔫 机枪兵：军绿破布披挂 + 钢盔 + 机枪（枪口朝前 = +x 面向玩家）
+    ctx.save();
+    // 军绿破布（躯干上叠暗军绿）
+    ctx.fillStyle = '#4a5a28';
+    ctx.fillRect(-11, -44, 22, 20);
+    ctx.fillStyle = '#5a6a30';
+    ctx.fillRect(-11, -44, 22, 3);
+    ctx.fillStyle = '#33401c';
+    ctx.fillRect(-8, -28, 6, 6);
+    ctx.fillRect(3, -30, 5, 5);
+    // 钢盔（暗绿）
+    ctx.fillStyle = '#3a4a1e';
+    ctx.beginPath(); ctx.arc(2, -54, 11, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = '#4a5a28';
+    ctx.fillRect(-9, -54, 22, 3);
+    // 机枪
+    ctx.save();
+    ctx.translate(8, -34);
+    ctx.fillStyle = '#222';
+    ctx.fillRect(-6, -3, 30, 5);      // 枪管
+    ctx.fillStyle = '#444';
+    ctx.fillRect(-10, -1, 8, 6);      // 枪机
+    ctx.fillStyle = '#1a1a1a';
+    ctx.fillRect(-4, 4, 4, 7);        // 弹匣
+    ctx.fillStyle = '#333';
+    ctx.fillRect(2, 5, 8, 3);         // 前托
+    // 枪口闪光（开火 1 帧；不用 shadowBlur——同屏可能多名机枪兵）
+    if (z.muzzle > 0) {
+      ctx.fillStyle = '#fffab0';
+      ctx.fillRect(22, -4, 8, 7);
+      ctx.fillStyle = '#ffd54a';
+      ctx.fillRect(28, -2, 5, 3);
+    }
+    ctx.restore();
+    ctx.restore();
   }
 }
 
+// 🔫 机枪兵 AI（在 updateEnemies 内按 kind 分支调用）
+// 距玩家水平 >320 或垂直脱离射线 → 前进；≤320 → 站定「5 发点射(发间隔6帧)→装弹100帧」循环
+function updateMgunner(z, dir) {
+  z.facing = dir;                       // 面向玩家（供开火/绘制用）
+  z.x += (z.vx || 0);                   // 击退位移仍生效
+  z.vx = (z.vx || 0) * 0.85;
+  if (z.muzzle > 0) z.muzzle--;
+
+  const hdist = Math.abs(z.x - player.x);
+  // 垂直脱离射线：玩家高跳 / 飞船高飞时脱离机枪射线，机枪兵改为前进逼近
+  const offRay = Math.abs(player.y - z.y) > 120;
+
+  if (z.firing) {
+    if (hdist > 380) { z.firing = false; z.mgBurst = 0; z.mgReload = 0; return; }  // 玩家拉开 → 收枪前进
+    if (z.mgReload > 0) { z.mgReload--; return; }
+    if (z.mgBurst > 0) {
+      z.mgShotTimer--;
+      if (z.mgShotTimer <= 0) {
+        fireMgBullet(z);
+        z.mgBurst--;
+        z.mgShotTimer = 6;                       // 发间隔 6 帧
+        if (z.mgBurst <= 0) z.mgReload = 100;    // 一轮 5 发打完 → 装弹 100 帧
+      }
+    } else {
+      z.mgBurst = 5; z.mgShotTimer = 0;          // 装弹结束，开新一轮点射
+    }
+  } else if (hdist <= 320 && !offRay) {
+    z.firing = true; z.mgBurst = 5; z.mgShotTimer = 0; z.mgReload = 0;   // 站定进入射击
+  } else {
+    z.x += dir * z.speed;                        // 前进（复用现有移动）
+  }
+}
+
+// 机枪弹：直线飞行无重力，朝目标方向 ±0.06rad 散布
+function fireMgBullet(z) {
+  z.muzzle = 1;
+  const ox = z.x + z.facing * 20, oy = z.y - 26;
+  const tx = player.x, ty = player.y - 24;       // piloting 时 player 坐标已同步为飞船
+  let ang = Math.atan2(ty - oy, tx - ox);
+  ang += (Math.random() - 0.5) * 0.12;           // ±0.06rad 散布，vx/vy 同散布分量
+  enemyShots.push({
+    type: 'mg', x: ox, y: oy,
+    vx: Math.cos(ang) * 7, vy: Math.sin(ang) * 7,
+    life: 140, dead: false
+  });
+  // sfxMgBurst 全场每 20 帧最多 1 次
+  if (mgBurstSfxCD <= 0) { sfxMgBurst(); mgBurstSfxCD = 20; }
+}
+
 function updateEnemies() {
+  if (mgBurstSfxCD > 0) mgBurstSfxCD--;   // 🔫 机枪扫射音效全场节流
   enemies.forEach(z => {
     const dir = z.x < player.x ? 1 : -1;
-    z.x += dir * z.speed + (z.vx || 0);
-    z.vx = (z.vx || 0) * 0.85;
+    if (z.kind === 'mgunner') {
+      // 🔫 机枪兵：站定扫射 / 拉开距离时推进（自带移动，走位到脸上仍会近战抓咬）
+      updateMgunner(z, dir);
+    } else {
+      z.x += dir * z.speed + (z.vx || 0);
+      z.vx = (z.vx || 0) * 0.85;
+    }
     z.walkPhase += z.speed * 0.15;
     z.droolPhase = (z.droolPhase || 0) + 1;
     if (z.kind === 'cyborg') z.morphTimer = (z.morphTimer || 0) + 1;
@@ -4483,6 +4870,8 @@ function spawnLavaBolt() {
 
 function updateEnemyShots() {
   for (const s of enemyShots) {
+    if (s.type === 'mg') { updateMgShot(s); continue; }
+    // ── 岩浆弹（type lava / 默认；原逻辑不动）──────────────────
     s.x += s.vx; s.y += s.vy; s.vy += 0.35; s.life--;
     // 火焰粒子尾迹
     if (Math.random() < 0.7) {
@@ -4494,6 +4883,7 @@ function updateEnemyShots() {
       });
     }
     // 命中判定：落地 / 命中飞船（高空）/ 命中地面玩家
+    // 岩浆弹从头顶抛物线落下 → 盾卫塔盾防不了炮，设计上不可格挡（§1.2）
     let hx = null, hy = null;
     if (s.y >= GROUND) { hx = s.x; hy = GROUND; }
     else if (player.piloting && ship) {
@@ -4503,11 +4893,78 @@ function updateEnemyShots() {
     }
     if (hx !== null) { enemyExplodeAt(hx, hy, 70); s.dead = true; }
   }
-  enemyShots = enemyShots.filter(s => !s.dead && s.life > 0 && s.x > -60 && s.x < W + 60);
+  enemyShots = enemyShots.filter(s => !s.dead && s.life > 0 && s.x > -60 && s.x < W + 60 && s.y < H + 60);
+}
+
+// 🔫 机枪弹结算：命中判定顺序「先挡后伤」——盾卫→玩家→飞船→大军/盟军→出界（§2.3）
+function updateMgShot(s) {
+  s.x += s.vx; s.y += s.vy; s.life--;   // 无重力直线飞行
+
+  // 1. 盾卫格挡：进入盾面矩形（覆盖躯干高度）→ 销毁、guard.hp-=6、guardBlocks++、火花+亮白闪+铿声
+  if (guard && Math.abs(s.x - guard.x) < 22 && Math.abs(s.y - (guard.y - 30)) < 32) {
+    guard.hp -= 6;
+    guardBlocks++;
+    guard.blockFlash = 1;
+    const n = 2 + Math.floor(Math.random() * 2);   // 2~3 火花
+    for (let i = 0; i < n; i++) {
+      particles.push({
+        x: s.x, y: s.y,
+        vx: (Math.random() - 0.5) * 4 - s.vx * 0.15, vy: (Math.random() - 0.5) * 4 - 1,
+        life: 12, color: ['#ffd54a', '#fff', '#ff8c00'][i % 3],
+        size: 2 + Math.random() * 1.5, glow: true, shrink: true
+      });
+    }
+    if (guard.blockSfxCD <= 0) { sfxGuardBlock(); guard.blockSfxCD = 6; }   // 节流：每 6 帧最多 1 次
+    s.dead = true;
+    if (guard.hp <= 0) killGuard();
+    return;
+  }
+  // 2. 玩家（!piloting）：invuln≤0 才扣血 3×mul（不置 invuln，连中自担）；命中即销毁
+  if (!player.piloting) {
+    if (Math.abs(s.x - player.x) < 24 && Math.abs(s.y - (player.y - 24)) < 30) {
+      if (player.invuln <= 0) {
+        const mul = (player.drones && player.drones.length > 0) ? 0.25 : 1;
+        player.hp -= 3 * mul;
+        if (player.hp <= 0) endGame(false);
+        updateHUD();
+      }
+      s.dead = true;
+      return;
+    }
+  } else if (ship) {
+    // 3. 飞船（piloting，与 ship 距离<30）：ship.hp-=8
+    if (Math.hypot(s.x - ship.x, s.y - ship.y) < 30) {
+      ship.hp -= 8;
+      s.dead = true;
+      if (ship.hp <= 0) destroyShip();
+      return;
+    }
+  }
+  // 4. 大军枪兵/盾兵 与 3 人小队盟军（|dx|<16 && |dy|<40）：-10/发，销毁
+  for (const a of army) {
+    if (Math.abs(s.x - a.x) < 16 && Math.abs(s.y - a.y) < 40) {
+      a.hp -= 10; a.hitFlash = 4; s.dead = true; return;
+    }
+  }
+  if (player.team) for (const a of player.team) {
+    if (Math.abs(s.x - a.x) < 16 && Math.abs(s.y - a.y) < 40) {
+      a.hp -= 10; a.hitFlash = 4; s.dead = true; return;
+    }
+  }
+  // 5. 出界/life 尽 → 交由 filter 剔除
 }
 
 function drawEnemyShots() {
   for (const s of enemyShots) {
+    if (s.type === 'mg') {
+      // 🔫 病绿色细曳光弹（3×2px）——同屏可能几十发，不用 shadowBlur
+      ctx.fillStyle = '#7fff5a';
+      ctx.fillRect(s.x - 1.5, s.y - 1, 3, 2);
+      ctx.fillStyle = '#d0ffb8';
+      ctx.fillRect(s.x - 0.5, s.y - 0.5, 1.5, 1);
+      continue;
+    }
+    // 岩浆弹：数量少，保留发光
     ctx.save();
     ctx.shadowColor = '#ff4000'; ctx.shadowBlur = 12;
     ctx.fillStyle = '#ff6020';
@@ -4542,6 +4999,11 @@ function enemyExplodeAt(cx, cy, radius) {
   // 对 3 人小队盟军：同样 -45
   if (player.team) for (const a of player.team) {
     if (Math.hypot(a.x - cx, (a.y - 20) - cy) < radius) { a.hp -= 45; a.hitFlash = 4; }
+  }
+  // 🛡️ 盾卫：岩浆 AoE -45（岩浆是炮，格挡不了但仍会被 AoE 波及）
+  if (guard && Math.hypot(guard.x - cx, (guard.y - 20) - cy) < radius) {
+    guard.hp -= 45; guard.hitFlash = 4;
+    if (guard.hp <= 0) killGuard();
   }
   // 视觉：红橙粒子 + 冲击波环
   for (let i = 0; i < 22; i++) {
@@ -4582,6 +5044,11 @@ function bossStomp() {
   // 3 人小队盟军 -70
   if (player.team) for (const a of player.team) {
     if (Math.hypot(a.x - boss.x, a.y - boss.y) < 230) { a.hp -= 70; a.hitFlash = 4; }
+  }
+  // 🛡️ 盾卫：震地践踏 -70（地面单位，专克近身）
+  if (guard && Math.hypot(guard.x - boss.x, guard.y - boss.y) < 230) {
+    guard.hp -= 70; guard.hitFlash = 4;
+    if (guard.hp <= 0) killGuard();
   }
   // 玩家：地面(!piloting 且 y≥GROUND-10)且 invuln≤0 → -12、invuln=30（跳起可躲）
   if (!player.piloting && player.y >= GROUND - 10 && player.invuln <= 0 && Math.abs(player.x - boss.x) < 230) {
@@ -4809,6 +5276,7 @@ function updateWorld() {
   updateDrones();
   updateAllies();
   updateArmy();
+  updateGuard();       // 🛡️ 盾卫：挂在 updateArmy 之后
   updatePlanes();
   updateShip();
   updateEnemies();
@@ -4843,6 +5311,7 @@ function render() {
     drawBoss();
     drawArmy();          // 士兵在主角身后一层
     if (!player.piloting) drawPlayer();   // 登船后暴龙本体不再绘制（进了驾驶舱）
+    drawGuard();                          // 🛡️ 盾卫在主角身前一层
     if (player.parachute) drawParachute();
     drawDrones();
     drawAllies();
@@ -4883,6 +5352,13 @@ function render() {
     ctx.font = 'bold 22px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(armyTipText, W/2, 90);
+  }
+  // 🛡️ 盾卫：召唤失败/阵亡等小提示（画在画布上方）
+  if (guardTipTimer > 0 && started) {
+    ctx.fillStyle = `rgba(180,235,205,${Math.min(1, guardTipTimer/30)})`;
+    ctx.font = 'bold 22px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(guardTipText, W/2, 108);
   }
   // 🚀 飞船：登船操作提示（150 帧）
   if (shipBannerTimer > 0 && started) {
@@ -4935,8 +5411,22 @@ window.__debug = () => ({
   playerHp: (typeof player !== 'undefined' && player) ? player.hp : null,
   bullets: bullets.length,
   enemyShots: (typeof enemyShots !== 'undefined' && enemyShots) ? enemyShots.length : 0,
+  guard: (typeof guard !== 'undefined' && guard) ? true : false,
+  guardHp: (typeof guard !== 'undefined' && guard) ? guard.hp : null,
+  guardBlocks: (typeof guardBlocks !== 'undefined') ? guardBlocks : 0,
+  mg: enemies.filter(e => e.kind === 'mgunner').length,
   wave: wave
 });
+
+// 测试钩子：强制生成一只指定 kind 僵尸从右边缘入场（冒烟门注入 mgunner；生产无副作用——production 从不调用）
+// 注：满编 123 大军 + 飞船激光实测 <0.4s 秒删一只孤立机枪兵（符合 §2.4「army 集火更快·不是肉盾」），
+// 而冒烟门注入(t=9s)与 mg 计数(t=13s)相隔 4s，故给「测试假体」加厚耐久使无头冒烟能观测到其存在（stats 仅测试通道生效）。
+window.__spawn = (kind) => {
+  if (!started || gameOver) return;
+  const t = ZTYPES[kind]; if (!t) return;
+  makeZombie(t, W + 30);
+  const e = enemies[enemies.length - 1]; e.hp = e.maxHp = 20000;
+};
 
 reset();
 setInterval(stepSim, 16);   // 兜底驱动：rAF 被扼制/后台时仍推进模拟
