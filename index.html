@@ -946,6 +946,9 @@ let armySpawnTimer, armyVolleyTimer, armyBannerTimer, armyTipTimer, armyTipText;
 // ===== 功能B：🚀 可驾驶飞船（召唤登船亲自开）=====
 let ship, shipCD, shipBannerTimer;
 
+// ===== 功能C：敌方强化 · 岩浆弹幕独立弹池（别混进 projectiles）=====
+let enemyShots = [];
+
 function reset() {
   player = {
     x: W/2, y: GROUND, vx: 0, vy: 0,
@@ -973,6 +976,8 @@ function reset() {
   planes.length = 0;   // 顺手修复：planes 是模块级全局但旧 reset() 漏清
   // 飞船状态复位
   ship = null; shipCD = 0; shipBannerTimer = 0;
+  // 敌方强化状态复位：岩浆弹池清空
+  enemyShots = [];
   startWave();
   updateHUD();
   updateWeaponHud();
@@ -982,7 +987,8 @@ function reset() {
 }
 function startWave() {
   waveSpawned = 0;
-  waveTotal = 5 + wave * 2;
+  // §4.1 大军激活后每波直接算入 +15（枪声引来尸群）
+  waveTotal = 5 + wave * 2 + (armyActive ? 15 : 0);
   waveState = 'spawning';
   spawnTimer = 60;
 }
@@ -2523,6 +2529,11 @@ function fireArmy() {
   }
   armyActive = true;
   armyElitesSpawned = true;
+  // §4.1 激活瞬间若在 spawning/fighting，当波一次性追加 15 只（枪声引来尸群）
+  if (waveState === 'spawning' || waveState === 'fighting') {
+    waveTotal += 15;
+    if (waveState === 'fighting') { waveState = 'spawning'; spawnTimer = 0; }
+  }
   spawnArmyElites();       // 立即入场 3 名精英盾兵
   armySpawnTimer = 0;      // 立刻开始枪兵流式增援
   armyBannerTimer = 120;   // 顶部大字提示 ~120 帧
@@ -3643,13 +3654,14 @@ function drawProjectiles() {
 function spawnZombie() {
   const fromLeft = Math.random() < 0.5;
   // 五种兵种
+  // §4.1 敌方强化：僵尸 6 种 hp ×1.5、dmg ×1.4（每帧结算，倍率上限就是这个，别再加！）
   const T = {
-    normal: { kind: 'normal', hp: 55,  speed: 0.6,  color: '#7aa040', dmg: 0.4, score: 1 },
-    shield: { kind: 'shield', hp: 320, speed: 0.35, color: '#5a8030', dmg: 0.5, score: 3 },
-    sword:  { kind: 'sword',  hp: 90,  speed: 1.0,  color: '#a08040', dmg: 0.9, score: 2 },
-    mech:   { kind: 'mech',   hp: 520, speed: 0.32, color: '#7a8a90', dmg: 1.3, score: 5 },
-    runner: { kind: 'runner', hp: 50,  speed: 2.2,  color: '#dd0000', dmg: 0.7, score: 3 },
-    cyborg: { kind: 'cyborg', hp: 500, speed: 0.75, color: '#9aa0a8', dmg: 1.0, score: 4 }
+    normal: { kind: 'normal', hp: 82.5, speed: 0.6,  color: '#7aa040', dmg: 0.56, score: 1 },
+    shield: { kind: 'shield', hp: 480,  speed: 0.35, color: '#5a8030', dmg: 0.7,  score: 3 },
+    sword:  { kind: 'sword',  hp: 135,  speed: 1.0,  color: '#a08040', dmg: 1.26, score: 2 },
+    mech:   { kind: 'mech',   hp: 780,  speed: 0.32, color: '#7a8a90', dmg: 1.82, score: 5 },
+    runner: { kind: 'runner', hp: 75,   speed: 2.2,  color: '#dd0000', dmg: 0.98, score: 3 },
+    cyborg: { kind: 'cyborg', hp: 750,  speed: 0.75, color: '#9aa0a8', dmg: 1.4,  score: 4 }
   };
   // 按波次决定可生成的兵种池（降低厚血兵种密度：shield/mech/cyborg 各占一格）
   let pool;
@@ -4207,17 +4219,18 @@ function onZombieKilled(z) {
 // ====================================================================
 // BOSS
 // ====================================================================
+// §4.1 敌方强化：全部 Boss hp ×3、dmg ×1.5（dmg 有 30 帧 invuln 门控，安全）
 const BOSS_TYPES = [
-  { name: '巨型僵尸',   hp: 600,   speed: 0.5,  color: '#4a6020', dmg: 1.0, score: 15,  scale: 1.6 },
-  { name: '钢盔僵尸',   hp: 950,   speed: 0.7,  color: '#5a8030', dmg: 1.2, score: 20,  scale: 1.7, helmet: true },
-  { name: '巨人僵尸',   hp: 1400,  speed: 0.45, color: '#3a5020', dmg: 1.5, score: 25,  scale: 2.0 },
-  { name: '狂暴僵尸',   hp: 1900,  speed: 1.0,  color: '#7a3030', dmg: 1.5, score: 30,  scale: 1.8 },
-  { name: '终极僵尸王', hp: 2800,  speed: 0.6,  color: '#8a2020', dmg: 2.0, score: 50,  scale: 2.4, helmet: true, crown: true },
-  { name: '火焰僵尸王', hp: 4500,  speed: 0.8,  color: '#aa4020', dmg: 2.5, score: 70,  scale: 2.1 },
-  { name: '钢铁僵尸王', hp: 6500,  speed: 0.5,  color: '#666666', dmg: 3.0, score: 90,  scale: 2.3, helmet: true },
-  { name: '影子僵尸王', hp: 8500,  speed: 1.3,  color: '#2a1a3a', dmg: 3.5, score: 110, scale: 2.0 },
-  { name: '雷电僵尸王', hp: 11000, speed: 0.9,  color: '#aa8aff', dmg: 4.0, score: 140, scale: 2.4, helmet: true },
-  { name: '末日僵尸王', hp: 16000, speed: 0.7,  color: '#ff2020', dmg: 5.0, score: 250, scale: 2.8, helmet: true, crown: true }
+  { name: '巨型僵尸',   hp: 1800,  speed: 0.5,  color: '#4a6020', dmg: 1.5,  score: 15,  scale: 1.6 },
+  { name: '钢盔僵尸',   hp: 2850,  speed: 0.7,  color: '#5a8030', dmg: 1.8,  score: 20,  scale: 1.7, helmet: true },
+  { name: '巨人僵尸',   hp: 4200,  speed: 0.45, color: '#3a5020', dmg: 2.25, score: 25,  scale: 2.0 },
+  { name: '狂暴僵尸',   hp: 5700,  speed: 1.0,  color: '#7a3030', dmg: 2.25, score: 30,  scale: 1.8 },
+  { name: '终极僵尸王', hp: 8400,  speed: 0.6,  color: '#8a2020', dmg: 3.0,  score: 50,  scale: 2.4, helmet: true, crown: true },
+  { name: '火焰僵尸王', hp: 13500, speed: 0.8,  color: '#aa4020', dmg: 3.75, score: 70,  scale: 2.1 },
+  { name: '钢铁僵尸王', hp: 19500, speed: 0.5,  color: '#666666', dmg: 4.5,  score: 90,  scale: 2.3, helmet: true },
+  { name: '影子僵尸王', hp: 25500, speed: 1.3,  color: '#2a1a3a', dmg: 5.25, score: 110, scale: 2.0 },
+  { name: '雷电僵尸王', hp: 33000, speed: 0.9,  color: '#aa8aff', dmg: 6.0,  score: 140, scale: 2.4, helmet: true },
+  { name: '末日僵尸王', hp: 48000, speed: 0.7,  color: '#ff2020', dmg: 7.5,  score: 250, scale: 2.8, helmet: true, crown: true }
 ];
 
 function spawnBoss() {
@@ -4228,7 +4241,10 @@ function spawnBoss() {
     ...t, maxHp: t.hp,
     walkPhase: 0, hitFlash: 0,
     attackCD: 120, jumpCD: 200,
-    onGround: true
+    onGround: true,
+    // §4.2 岩浆弹幕计时器 / §4.3 震地践踏计时器
+    lavaCD: 240, lavaBurst: 0, lavaBurstTimer: 0,
+    stompCD: 180, stompWarn: 0, stompFirst: true
   };
   bossNameEl.textContent = t.name;
   bossHpEl.style.width = '100%';
@@ -4271,6 +4287,38 @@ function updateBoss() {
           life: 25, color: '#8a6a3a', size: 4, gravity: true
         });
       }
+    }
+  }
+
+  // ── §4.2 技能①：🔥 岩浆弹幕（第 3 波起所有 Boss）──────────────
+  // 每 240 帧朝玩家/飞船现位置抛射 3 发（间隔 15 帧连发），抛物线带重力
+  if (wave >= 3) {
+    if (boss.lavaBurst > 0) {
+      boss.lavaBurstTimer--;
+      if (boss.lavaBurstTimer <= 0) {
+        spawnLavaBolt();
+        boss.lavaBurst--;
+        boss.lavaBurstTimer = 15;
+      }
+    } else {
+      boss.lavaCD--;
+      if (boss.lavaCD <= 0) { boss.lavaBurst = 3; boss.lavaBurstTimer = 0; boss.lavaCD = 240; }
+    }
+  }
+
+  // ── §4.3 技能②：💥 震地践踏（所有 Boss，专克大军）─────────────
+  // 落地状态 + 半径 250 内 army 单位 ≥6 + stompCD≤0 触发；跳起来可躲
+  if (boss.stompWarn > 0) {
+    boss.stompWarn--;
+    if (boss.stompWarn <= 0) bossStomp();
+  } else if (boss.stompCD > 0) {
+    boss.stompCD--;
+  } else if (boss.onGround) {
+    let near = 0;
+    for (const a of army) { if (Math.hypot(a.x - boss.x, a.y - boss.y) < 250) near++; }
+    if (near >= 6) {
+      if (boss.stompFirst) boss.stompWarn = 30;   // 第一次先亮 30 帧红圈警告
+      else bossStomp();
     }
   }
 
@@ -4405,6 +4453,140 @@ function onBossKilled() {
   waveState = 'transition';
   transitionTimer = 120;
   updateHUD();
+}
+
+// ====================================================================
+// §4.2 岩浆弹幕 / §4.3 震地践踏 / enemyShots（敌方远程弹独立池）
+// ====================================================================
+// 从 Boss 嘴部朝玩家/飞船现位置抛射一发岩浆弹（抛物线，重力 0.35）
+function spawnLavaBolt() {
+  if (!boss) return;
+  const ox = boss.x, oy = boss.y - 60 * boss.scale;   // 大致嘴/头部高度
+  // 目标：玩家坐标（piloting 时已同步为 ship 坐标，天然瞄准高空飞船）
+  const tx = player.x, ty = player.y - 24;
+  // 简化解算：60 帧内水平到位，竖直初速抵消一半重力落差（§4.2）
+  const vx = (tx - ox) / 60;
+  const vy = (ty - oy) / 60 - 0.35 * 30;
+  enemyShots.push({ x: ox, y: oy, vx, vy, life: 240, dead: false });
+  sfxHit();
+}
+
+function updateEnemyShots() {
+  for (const s of enemyShots) {
+    s.x += s.vx; s.y += s.vy; s.vy += 0.35; s.life--;
+    // 火焰粒子尾迹
+    if (Math.random() < 0.7) {
+      particles.push({
+        x: s.x, y: s.y,
+        vx: (Math.random() - 0.5) * 1.4, vy: (Math.random() - 0.5) * 1.4,
+        life: 12, color: ['#ff8c00', '#ff3030', '#ffd54a'][Math.floor(Math.random() * 3)],
+        size: 3 + Math.random() * 2, glow: true, shrink: true
+      });
+    }
+    // 命中判定：落地 / 命中飞船（高空）/ 命中地面玩家
+    let hx = null, hy = null;
+    if (s.y >= GROUND) { hx = s.x; hy = GROUND; }
+    else if (player.piloting && ship) {
+      if (Math.hypot(s.x - ship.x, s.y - ship.y) < 30) { hx = s.x; hy = s.y; }
+    } else if (!player.piloting) {
+      if (Math.abs(s.x - player.x) < 24 && Math.abs(s.y - (player.y - 24)) < 30) { hx = s.x; hy = s.y; }
+    }
+    if (hx !== null) { enemyExplodeAt(hx, hy, 70); s.dead = true; }
+  }
+  enemyShots = enemyShots.filter(s => !s.dead && s.life > 0 && s.x > -60 && s.x < W + 60);
+}
+
+function drawEnemyShots() {
+  for (const s of enemyShots) {
+    ctx.save();
+    ctx.shadowColor = '#ff4000'; ctx.shadowBlur = 12;
+    ctx.fillStyle = '#ff6020';
+    ctx.beginPath(); ctx.arc(s.x, s.y, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffd54a';
+    ctx.beginPath(); ctx.arc(s.x, s.y, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.restore();
+  }
+}
+
+// 敌方爆炸（岩浆弹落点）：只伤玩家/大军/盟军，不伤僵尸不伤 Boss（§4.2）
+function enemyExplodeAt(cx, cy, radius) {
+  // 对玩家 / 飞船
+  if (player.piloting) {
+    if (ship && Math.hypot(ship.x - cx, ship.y - cy) < radius) {
+      ship.hp -= 60;
+      if (ship.hp <= 0) destroyShip();
+    }
+  } else if (player.invuln <= 0) {
+    if (Math.hypot(player.x - cx, (player.y - 24) - cy) < radius) {
+      player.hp -= 8; player.invuln = 20;
+      sfxHurt();
+      if (player.hp <= 0) endGame(false);
+      updateHUD();
+    }
+  }
+  // 对大军（枪兵 40hp 直接阵亡 / 盾兵）：半径内每人 -45
+  for (const a of army) {
+    if (Math.hypot(a.x - cx, (a.y - 20) - cy) < radius) { a.hp -= 45; a.hitFlash = 4; }
+  }
+  // 对 3 人小队盟军：同样 -45
+  if (player.team) for (const a of player.team) {
+    if (Math.hypot(a.x - cx, (a.y - 20) - cy) < radius) { a.hp -= 45; a.hitFlash = 4; }
+  }
+  // 视觉：红橙粒子 + 冲击波环
+  for (let i = 0; i < 22; i++) {
+    const ang = Math.random() * Math.PI * 2, sp = 2 + Math.random() * 5;
+    particles.push({
+      x: cx, y: cy,
+      vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 1,
+      life: 22 + Math.random() * 14,
+      color: ['#ff3030', '#ff8c00', '#ffd54a', '#802000'][i % 4],
+      size: 3 + Math.random() * 4, glow: true, shrink: true, gravity: i % 3 === 0
+    });
+  }
+  particles.push({ x: cx, y: cy, vx: 0, vy: 0, life: 16, color: '#ff6020', size: 6, shockwave: true, maxR: radius });
+  shake = Math.max(shake, 6);
+  sfxExplode();
+}
+
+// 震地践踏结算（半径 230，仅地面单位）：专克近身大军，跳起可躲
+function bossStomp() {
+  if (!boss) return;
+  shake = Math.max(shake, 14);
+  // 地面冲击波环 + 黄土粒子
+  particles.push({ x: boss.x, y: GROUND, vx: 0, vy: 0, life: 22, color: '#d4a040', size: 10, shockwave: true, maxR: 230 });
+  for (let i = 0; i < 24; i++) {
+    const sp = 3 + Math.random() * 6;
+    particles.push({
+      x: boss.x + (Math.random() - 0.5) * 70, y: GROUND,
+      vx: (Math.random() - 0.5) * 2 * sp, vy: -Math.random() * 7 - 2,
+      life: 26, color: ['#c8a050', '#a07830', '#8a6a3a'][i % 3],
+      size: 4 + Math.random() * 3, gravity: true
+    });
+  }
+  sfxExplode();
+  // army 枪兵/盾兵 -70（基本团灭近身枪兵）
+  for (const a of army) {
+    if (Math.hypot(a.x - boss.x, a.y - boss.y) < 230) { a.hp -= 70; a.hitFlash = 4; }
+  }
+  // 3 人小队盟军 -70
+  if (player.team) for (const a of player.team) {
+    if (Math.hypot(a.x - boss.x, a.y - boss.y) < 230) { a.hp -= 70; a.hitFlash = 4; }
+  }
+  // 玩家：地面(!piloting 且 y≥GROUND-10)且 invuln≤0 → -12、invuln=30（跳起可躲）
+  if (!player.piloting && player.y >= GROUND - 10 && player.invuln <= 0 && Math.abs(player.x - boss.x) < 230) {
+    player.hp -= 12; player.invuln = 30;
+    sfxHurt();
+    if (player.hp <= 0) endGame(false);
+    updateHUD();
+  }
+  // 飞船低飞 ship.y>GROUND-120 → -40
+  if (player.piloting && ship && ship.y > GROUND - 120 && Math.abs(ship.x - boss.x) < 230) {
+    ship.hp -= 40;
+    if (ship.hp <= 0) destroyShip();
+  }
+  boss.stompCD = 360;
+  boss.stompFirst = false;
 }
 
 // ====================================================================
@@ -4566,11 +4748,12 @@ function updateHUD() {
 function updateWave() {
   if (waveState === 'spawning') {
     spawnTimer--;
-    const onScreenLimit = 8 + wave;
+    // §4.1 大军激活时刷怪增强：同屏上限 +12、刷怪更密
+    const onScreenLimit = (8 + wave) + (armyActive ? 12 : 0);
     if (spawnTimer <= 0 && waveSpawned < waveTotal && enemies.length < onScreenLimit) {
       spawnZombie();
       waveSpawned++;
-      spawnTimer = Math.max(25, 80 - wave*6);
+      spawnTimer = armyActive ? Math.max(15, (80 - wave*6) * 0.6) : Math.max(25, 80 - wave*6);
     }
     if (waveSpawned >= waveTotal) waveState = 'fighting';
   } else if (waveState === 'fighting') {
@@ -4618,6 +4801,7 @@ function updateWorld() {
   updateShip();
   updateEnemies();
   updateBoss();
+  updateEnemyShots();   // §5.3 挂在 updateBoss 之后
   updateParticles();
   updateSupplies();
   updateWave();
@@ -4634,6 +4818,15 @@ function render() {
   drawBackground();
   drawSupplies();
   if (started || gameOver) {
+    // §4.3 震地践踏预警：第一次触发前 30 帧，Boss 脚下红圈闪烁（画在最底层）
+    if (boss && boss.stompWarn > 0) {
+      const on = Math.floor(boss.stompWarn / 4) % 2;
+      ctx.strokeStyle = on ? 'rgba(255,40,40,0.9)' : 'rgba(255,140,40,0.45)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(boss.x, GROUND + 8, 230, 42, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     enemies.forEach(drawZombie);
     drawBoss();
     drawArmy();          // 士兵在主角身后一层
@@ -4645,6 +4838,7 @@ function render() {
     drawShip();          // 飞船顶层附近，不被遮挡
     drawBullets();
     drawProjectiles();
+    drawEnemyShots();    // §5.3 敌方岩浆弹：挂在 drawProjectiles 之后
     drawLaserBeam();
     drawParticles();
   }
@@ -4728,6 +4922,7 @@ window.__debug = () => ({
   bossHp: boss ? boss.hp : null,
   playerHp: (typeof player !== 'undefined' && player) ? player.hp : null,
   bullets: bullets.length,
+  enemyShots: (typeof enemyShots !== 'undefined' && enemyShots) ? enemyShots.length : 0,
   wave: wave
 });
 
